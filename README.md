@@ -222,17 +222,27 @@ freezing a copy of them. On Arch the `PKGBUILD` above does exactly this for you.
 
 ### Windows
 
-Sonero also runs on Windows 10 and 11, with no driver to install: it talks to
-WASAPI and the Windows audio session API directly. The price of not having a driver
-is that there is no virtual device for applications to play into or record from, so
-a few things work differently:
+Sonero also runs on Windows 10 and 11, with no driver to install. Download
+`Sonero-<version>-windows-x64.msi` from the
+[Releases page](https://github.com/Tatsu21/sonero/releases) (or the portable `.zip`).
+
+**On Windows there are no virtual channels.** On Linux every channel is a virtual
+output that applications play into and Sonero processes. Windows offers no such
+device without a driver of its own, so Sonero creates none: it works **directly on
+the output signal**, through WASAPI and the Windows audio session API. Each app keeps
+playing to its real output device, and a channel is simply the group of apps you put
+in it — Sonero controls their own Windows volume, mute and balance, and reads their
+level straight from the stream. Nothing new appears in Windows' sound settings, and
+there is no "Sonero" device to pick in your apps.
+
+That is why a few things work differently:
 
 | | On Windows |
 |---|---|
-| Channels, app routing, volume, mute, solo, balance, meters | Every app keeps playing where it was; its channel drives the app's own Windows volume. Gain stops at 0 dB. |
+| Channels, app routing, volume, mute, solo, balance, meters | No virtual channel in between: every app keeps playing straight to its output, and its channel drives the app's own Windows volume. Gain stops at 0 dB, since nothing is amplified on the way. |
 | A channel's output device | Moves the channel's apps to that device, as Windows' own per-app output setting does. |
-| Equalizer, harmonic bass, limiter | Needs Windows 11 and a **processing device** (Devices page): a silent output — an unused HDMI or S/PDIF jack, or a virtual cable. Apps are moved there, captured one by one, run through their channel's chain and played on the channel's output. |
-| Microphone chain | The full chain, played to the output you pick under **Send to**. For apps to record it, send it into a virtual cable (VB-CABLE, for example) and select the cable's recording end in the app. |
+| Equalizer, harmonic bass, limiter | Optional, because processing a signal means taking it off its direct path. Needs Windows 11 and a **processing device** (Devices page): a silent output — an unused HDMI or S/PDIF jack, or a virtual cable. Apps are moved there, captured one by one, run through their channel's chain and played on the channel's output. Off by default. |
+| Microphone chain | The full chain on the real input, played to the output you pick under **Send to** — there is no virtual "Sonero Microphone". For apps to record it, send it into a virtual cable (VB-CABLE, for example) and select the cable's recording end in the app. |
 | Not available | Echo cancellation, the OBS stream mix, transmission format, Bluetooth codecs, battery levels. |
 
 Windows remembers an app's volume and output per executable. Sonero puts both back
@@ -263,8 +273,7 @@ cd build && cpack -G WIX
 
 That gives `Sonero-<version>-windows-x64.msi`: it installs into Program Files with a
 Start menu entry, shows in *Apps & features*, and a newer .msi replaces an older one.
-CI builds both the .msi and a portable zip on every push (the `Sonero-windows`
-artifact).
+CI builds both on every push and attaches them to every release.
 
 ---
 
