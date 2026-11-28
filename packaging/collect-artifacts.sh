@@ -49,4 +49,10 @@ for dir in "${ARTIFACTS}"/Sonero-arch "${ARTIFACTS}"/Sonero-fedora; do
     done
 done
 
+# Windows: one build, already named Sonero-<version>-windows-x64.{msi,zip}.
+for f in "${ARTIFACTS}"/Sonero-windows/*.msi "${ARTIFACTS}"/Sonero-windows/*.zip; do
+    [[ -f "${f}" ]] || continue
+    cp "${f}" "${OUT}/"
+done
+
 ls -l "${OUT}"

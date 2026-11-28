@@ -96,9 +96,8 @@ jobs:
             dist/*.AppImage
 
   # Windows: the WASAPI backend, no driver (see audio/IDirectRouting.h for what that
-  # means for routing). Built and tested on every push; the self-contained folder —
-  # Sonero.exe, the Qt it needs, share/sonero — is uploaded as a zip. Not part of a
-  # release yet: `publish` does not wait for it.
+  # means for routing). Built and tested on every push; the installer (.msi) and the
+  # self-contained folder as a zip ship with every release and with the dev build.
   windows:
     runs-on: windows-latest
     name: windows
@@ -126,11 +125,22 @@ jobs:
           cmake --build build --parallel
           ctest --test-dir build --output-on-failure
 
+      # Same check as the Linux jobs: the .msi and the zip are named after this.
+      - name: The version must be the tag's
+        if: github.event_name == 'release'
+        shell: bash
+        run: |
+          ./packaging/check-release-version.sh build/sonero-version.txt \
+            "${{ github.event.release.tag_name }}"
+
+      # Versioned like every other package: publish refuses a file whose name does
+      # not carry the release version.
       - name: Assemble the portable folder
         shell: pwsh
         run: |
+          $version = (Get-Content build/sonero-version.txt).Trim()
           cmake --install build --prefix dist/Sonero
-          Compress-Archive -Path dist/Sonero/* -DestinationPath dist/Sonero-windows-x64.zip
+          Compress-Archive -Path dist/Sonero/* -DestinationPath "dist/Sonero-$version-windows-x64.zip"
 
       # The installer. WiX 5, pinned: 6 and later ask for a maintenance-fee EULA.
       - name: Build the .msi
@@ -148,7 +158,7 @@ jobs:
         with:
           name: Sonero-windows
           path: |
-            dist/Sonero-windows-x64.zip
+            dist/Sonero-*-windows-x64.zip
             dist/Sonero-*-windows-x64.msi
 
   # The same .deb as the build job, for distributions built in a container:
@@ -444,7 +454,7 @@ jobs:
   # every other event.
   publish:
     if: github.event_name == 'release'
-    needs: [build, debian, rolling]  # the release carries packages from all three
+    needs: [build, debian, rolling, windows]  # the release carries packages from all four
     runs-on: ubuntu-latest
     permissions:
       contents: write  # gh release upload writes to the repository
@@ -679,7 +689,7 @@ jobs:
   #     the Actions bot a bypass), or the recreated tag is rejected.
   dev-build:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [build, debian, rolling]
+    needs: [build, debian, rolling, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
