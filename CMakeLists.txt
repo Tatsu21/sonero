@@ -425,6 +425,15 @@ if(WIN32)
         NO_UNSUPPORTED_PLATFORM_ERROR
         NO_TRANSLATIONS
         DEPLOY_TOOL_OPTIONS --no-compiler-runtime --no-opengl-sw --no-system-d3d-compiler)
+    # Qt 6.8's deploy step refuses a relative install prefix ("Given qt.conf path is
+    # not an absolute path"), and `cmake --install build --prefix dist/Sonero` passes
+    # one. Resolve it against the directory the install was started from first.
+    install(CODE [[
+        if(NOT IS_ABSOLUTE "${CMAKE_INSTALL_PREFIX}")
+            file(REAL_PATH "${CMAKE_INSTALL_PREFIX}" CMAKE_INSTALL_PREFIX)
+            message(STATUS "Install prefix resolved to ${CMAKE_INSTALL_PREFIX}")
+        endif()
+    ]])
     install(SCRIPT ${SONERO_DEPLOY_SCRIPT})
 
     # msvcp140.dll, vcruntime140.dll and friends next to Sonero.exe (app-local, as
