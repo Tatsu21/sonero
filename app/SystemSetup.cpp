@@ -109,7 +109,12 @@ QString resourcePath(const QString& relative) {
         roots << snap + QStringLiteral("/usr/share/sonero");
         roots << snap + QStringLiteral("/usr/share");
     }
+#ifdef Q_OS_WIN
+    // An installed Windows folder: bin\Sonero.exe next to share\sonero.
+    roots << QCoreApplication::applicationDirPath() + QStringLiteral("/../share/sonero");
+#else
     roots << QStringLiteral("/usr/share/sonero") << QStringLiteral("/usr/local/share/sonero");
+#endif
     // Development: the build tree. Both packaging/ and the source root, because the
     // example themes live at the top level.
     roots << QCoreApplication::applicationDirPath() + QStringLiteral("/../packaging");
@@ -126,6 +131,11 @@ QString resourcePath(const QString& relative) {
 
 std::vector<Check> runChecks() {
     std::vector<Check> checks;
+#ifdef Q_OS_WIN
+    // Every check here is about the Linux desktop (PipeWire, a menu entry for an
+    // AppImage, udev, BlueZ). Windows audio is always there and needs no setup.
+    return checks;
+#endif
 
     Check pw;
     pw.id = CheckId::PipeWire;

@@ -1,8 +1,17 @@
 find_package(Qt6 REQUIRED COMPONENTS Test)
 
-add_executable(PipeWireManagerTest PipeWireManagerTest.cpp)
-target_link_libraries(PipeWireManagerTest PRIVATE sonero_core Qt6::Test)
-add_test(NAME PipeWireManagerTest COMMAND PipeWireManagerTest)
+# The audio backend of whichever platform this is.
+if(WIN32)
+    add_executable(WasapiManagerTest WasapiManagerTest.cpp)
+    target_link_libraries(WasapiManagerTest PRIVATE sonero_core Qt6::Test)
+    add_test(NAME WasapiManagerTest COMMAND WasapiManagerTest)
+    set(SONERO_BACKEND_TEST WasapiManagerTest)
+else()
+    add_executable(PipeWireManagerTest PipeWireManagerTest.cpp)
+    target_link_libraries(PipeWireManagerTest PRIVATE sonero_core Qt6::Test)
+    add_test(NAME PipeWireManagerTest COMMAND PipeWireManagerTest)
+    set(SONERO_BACKEND_TEST PipeWireManagerTest)
+endif()
 
 add_executable(MixerTest MixerTest.cpp)
 target_link_libraries(MixerTest PRIVATE sonero_core Qt6::Test)
@@ -103,17 +112,22 @@ add_test(NAME ChannelChainTest COMMAND ChannelChainTest)
 # does not depend on what hardware is plugged into the machine running it — and
 # so the case that matters most can be tested at all: refusing to report the
 # laptop's own battery as a headset's.
-add_executable(BatterySourceTest BatterySourceTest.cpp)
-target_link_libraries(BatterySourceTest PRIVATE sonero_core Qt6::Test)
-add_test(NAME BatterySourceTest COMMAND BatterySourceTest)
+# Linux only: the sources it drives read /sys.
+if(NOT WIN32)
+    add_executable(BatterySourceTest BatterySourceTest.cpp)
+    target_link_libraries(BatterySourceTest PRIVATE sonero_core Qt6::Test)
+    add_test(NAME BatterySourceTest COMMAND BatterySourceTest)
+endif()
 
 # One precompiled <QtTest>, shared: the header is most of each test's compile.
 # Only tests built with identical options can share it — ThemeTest (Widgets) and
 # UpdaterTest (Network) define other Qt modules, so they keep their own compile.
 target_precompile_headers(MixerTest PRIVATE <QtTest>)
-foreach(t PipeWireManagerTest DeviceFormatTest SettingsStoreTest AutoStartTest
+foreach(t ${SONERO_BACKEND_TEST} DeviceFormatTest SettingsStoreTest AutoStartTest
           SystemSetupTest EqualizerTest AutoGainTest FormatTest MicChainTest
-          NoiseSuppressorTest HarmonicBassTest LimiterTest ChannelChainTest
-          BatterySourceTest)
+          NoiseSuppressorTest HarmonicBassTest LimiterTest ChannelChainTest)
     target_precompile_headers(${t} REUSE_FROM MixerTest)
 endforeach()
+if(TARGET BatterySourceTest)
+    target_precompile_headers(BatterySourceTest REUSE_FROM MixerTest)
+endif()

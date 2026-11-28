@@ -7,7 +7,13 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 
+#ifdef Q_OS_WIN
+#include <QSettings>
+#endif
+
 namespace sonar::autostart {
+
+#ifndef Q_OS_WIN
 
 namespace {
 constexpr char kEntryName[] = "Sonero.desktop";
@@ -92,5 +98,74 @@ bool refreshExecPath() {
     const bool fromAppImage = !qEnvironmentVariable("APPIMAGE").isEmpty();
     return (fromAppImage || !QFileInfo::exists(recorded)) && setEnabled(true);
 }
+
+#else  // Q_OS_WIN
+
+// Windows: a value under the user's Run key — what Task Manager's Startup apps lists
+// and lets the user switch off. "Desktop file path" in the interface is then where
+// that value lives, which is what Settings shows in its tooltip.
+
+namespace {
+constexpr char kValueName[] = "Sonero";
+
+QString runKey() {
+    // Test mode gets a key of its own, so a test run never edits the real login list.
+    return QStandardPaths::isTestModeEnabled()
+               ? QStringLiteral(R"(HKEY_CURRENT_USER\Software\SoneroTest\Run)")
+               : QStringLiteral(
+                     R"(HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run)");
+}
+
+// The program in a Run command: quoted (as setEnabled() writes it), or up to the
+// first space.
+QString programIn(const QString& command) {
+    const QString trimmed = command.trimmed();
+    if (trimmed.startsWith(QLatin1Char('"'))) {
+        const qsizetype end = trimmed.indexOf(QLatin1Char('"'), 1);
+        return end > 0 ? trimmed.mid(1, end - 1) : QString();
+    }
+    return trimmed.section(QLatin1Char(' '), 0, 0);
+}
+}  // namespace
+
+QString desktopFilePath() { return runKey() + QLatin1Char('\\') + QLatin1String(kValueName); }
+
+QString executablePath() {
+    return QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+}
+
+bool isEnabled() {
+    const QSettings run(runKey(), QSettings::NativeFormat);
+    return run.contains(QLatin1String(kValueName));
+}
+
+bool setEnabled(bool on) {
+    QSettings run(runKey(), QSettings::NativeFormat);
+    if (on) {
+        run.setValue(QLatin1String(kValueName),
+                     QStringLiteral("\"%1\" --background").arg(executablePath()));
+    } else {
+        run.remove(QLatin1String(kValueName));
+    }
+    run.sync();
+    return run.status() == QSettings::NoError;
+}
+
+QString execPathIn(const QString& location) {
+    const qsizetype split = location.lastIndexOf(QLatin1Char('\\'));
+    if (split <= 0) return {};
+    const QSettings key(location.left(split), QSettings::NativeFormat);
+    return programIn(key.value(location.mid(split + 1)).toString());
+}
+
+bool refreshExecPath() {
+    const QString recorded = execPathIn(desktopFilePath());
+    if (recorded.isEmpty()) return false;
+    if (QFileInfo(recorded) == QFileInfo(executablePath())) return false;
+    // A copy that still exists keeps its entry; only a dead one is taken over.
+    return !QFileInfo::exists(recorded) && setEnabled(true);
+}
+
+#endif  // Q_OS_WIN
 
 }  // namespace sonar::autostart

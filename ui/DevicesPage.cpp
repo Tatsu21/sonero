@@ -28,6 +28,7 @@
 #include "app/SystemSetup.h"
 #include "audio/IAudioDevices.h"
 #include "audio/IDeviceFormats.h"
+#include "audio/IDirectRouting.h"
 #include "config/SettingsStore.h"
 #include "ui/Notifier.h"
 
@@ -154,6 +155,7 @@ DevicesPage::DevicesPage(audio::IAudioDevices* devices, audio::IDeviceFormats* f
                          config::SettingsStore* settings, Notifier* notifier, QWidget* parent)
     : QWidget(parent),
       devices_(devices),
+      routing_(dynamic_cast<audio::IDirectRouting*>(devices)),
       formats_(formats),
       settings_(settings),
       notifier_(notifier) {
@@ -171,8 +173,11 @@ DevicesPage::DevicesPage(audio::IAudioDevices* devices, audio::IDeviceFormats* f
     deviceListBody_->setSpacing(8);
     outCard->addLayout(deviceListBody_);
 
-    // Per-device transmission format (ALSA outputs only; BT uses its codec).
-    buildFormatCard(root);
+    if (routing_ != nullptr) buildProcessingCard(root);
+
+    // Per-device transmission format (ALSA outputs only; BT uses its codec). Only
+    // where the backend can report formats: the setting is a WirePlumber drop-in.
+    if (formats_ != nullptr) buildFormatCard(root);
 
     // SteelSeries base-station controls, shown only while it is connected.
     buildSteelSeriesControls(root);
@@ -189,6 +194,101 @@ DevicesPage::DevicesPage(audio::IAudioDevices* devices, audio::IDeviceFormats* f
     connect(timer_, &QTimer::timeout, this, &DevicesPage::syncDevices);
     timer_->start();
     syncDevices();
+}
+
+void DevicesPage::buildProcessingCard(QVBoxLayout* root) {
+    QVBoxLayout* body = makeCard(
+        root, QStringLiteral("Processing device"),
+        QStringLiteral("Windows gives Sonero no virtual output of its own, so to run a "
+                       "channel's equalizer, harmonic bass and limiter, applications are "
+                       "moved to an output you never listen to, captured there, processed and "
+                       "played on the channel's real output."),
+        10);
+
+    auto* row = new QHBoxLayout;
+    row->setSpacing(8);
+    row->addWidget(makeLabel(QStringLiteral("Device"), "CardKey"));
+    processingCombo_ = new QComboBox;
+    row->addWidget(processingCombo_, 1);
+    body->addLayout(row);
+
+    body->addWidget(makeLabel(
+        QStringLiteral("Pick something silent: an HDMI or S/PDIF output with nothing "
+                       "plugged in, or a virtual cable. Not your speakers or headset, and not "
+                       "the Windows default output. An application that is already playing "
+                       "moves the next time it opens its sound (restart it if it does not); "
+                       "one that picks its own output stays put and keeps plain volume "
+                       "control."),
+        "Hint", true));
+    processingState_ = makeLabel(QString(), "Hint", true);
+    body->addWidget(processingState_);
+
+    // Windows keeps the move per application, even for one that is not running when
+    // Sonero stops; this is the way back that does not depend on Sonero seeing it again.
+    auto* resetRow = new QHBoxLayout;
+    auto* reset = new QPushButton(QStringLiteral("Put every application back"));
+    reset->setCursor(Qt::PointingHandCursor);
+    resetRow->addWidget(reset);
+    resetRow->addWidget(
+        makeLabel(QStringLiteral("Windows remembers the move per application. Sonero undoes it "
+                                 "whenever it sees the application, but one you start while "
+                                 "Sonero is not running still plays to the processing device. "
+                                 "This sends every application back to the default output — "
+                                 "including any you set yourself in Windows' volume mixer."),
+                  "Hint", true),
+        1);
+    body->addLayout(resetRow);
+    connect(reset, &QPushButton::clicked, this, [this] {
+        routing_->resetApplicationOutputs();
+        processingState_->setText(QStringLiteral("Applications are back on the default output."));
+    });
+
+    if (settings_ != nullptr) {
+        processingDevice_ = settings_->section(QStringLiteral("windowsRouting"))
+                                .value(QStringLiteral("processingDevice"))
+                                .toString();
+    }
+    routing_->setProcessingDevice(processingDevice_.toStdString());
+    syncProcessingDevices();
+    connect(processingCombo_, &QComboBox::activated, this, [this](int index) {
+        processingDevice_ = processingCombo_->itemData(index).toString();
+        routing_->setProcessingDevice(processingDevice_.toStdString());
+        if (settings_ != nullptr) {
+            QJsonObject section = settings_->section(QStringLiteral("windowsRouting"));
+            section[QStringLiteral("processingDevice")] = processingDevice_;
+            settings_->putSection(QStringLiteral("windowsRouting"), section);
+        }
+        // The backend decides on its own thread; the timer shows the outcome.
+        processingState_->setText(QStringLiteral("Applying…"));
+    });
+}
+
+void DevicesPage::syncProcessingDevices() {
+    if (processingCombo_ == nullptr || devices_ == nullptr) return;
+    std::vector<std::pair<QString, QString>> items;
+    for (const audio::AudioDevice& dev : devices_->outputDevices()) {
+        items.emplace_back(QString::fromStdString(dev.description),
+                           QString::fromStdString(dev.name));
+    }
+    fillDeviceCombo(processingCombo_,
+                    QStringLiteral("Off — channels control each application's own volume"),
+                    items, processingDevice_, QStringLiteral("Not connected"));
+}
+
+void DevicesPage::showProcessingState() {
+    if (processingState_ == nullptr) return;
+    QString text;
+    if (routing_->processingActive()) {
+        text = QStringLiteral("Active. Applications play through their channel's full chain.");
+    } else if (const std::string problem = routing_->processingProblem(); !problem.empty()) {
+        text = QString::fromStdString(problem);
+    } else if (processingDevice_.isEmpty()) {
+        text = QStringLiteral("Off. Channels set volume, mute and balance on each application "
+                              "directly; the equalizer waits for a processing device.");
+    } else {
+        text = QStringLiteral("Applying…");
+    }
+    processingState_->setText(text);
 }
 
 void DevicesPage::buildSteelSeriesControls(QVBoxLayout* parent) {
@@ -315,8 +415,10 @@ void DevicesPage::syncDevices() {
                 }
             }
             syncFormatDevices();  // keep the format selector in step with the list
+            syncProcessingDevices();
         }
     }
+    showProcessingState();
 
     // Refresh Bluetooth battery levels in place (they drift over time), and
     // collect them for the tray.
@@ -383,6 +485,9 @@ void DevicesPage::buildDeviceRow(QVBoxLayout* body, const audio::AudioDevice& de
     name->setStyleSheet(QStringLiteral("font-weight:700; font-size:13px;"));
     QLabel* sub = makeLabel(QString::fromStdString(dev.name), "Hint");
     sub->setStyleSheet(QStringLiteral("font-size:11px;"));
+    // A Windows endpoint id ("{0.0.0.00000000}.{guid}") tells the user nothing that the
+    // name does not; a PipeWire node name does.
+    sub->setVisible(routing_ == nullptr);
     auto* texts = new QVBoxLayout;
     texts->setSpacing(1);
     texts->addWidget(name);

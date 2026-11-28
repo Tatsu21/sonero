@@ -19,7 +19,9 @@
 #include <QVBoxLayout>
 
 #include "audio/Channel.h"
+#include "audio/IAudioDevices.h"
 #include "audio/IChannelController.h"
+#include "audio/IDirectRouting.h"
 #include "audio/IEqualizerController.h"
 #include "audio/IMicrophoneController.h"
 #include "config/SettingsStore.h"
@@ -116,6 +118,8 @@ MicrophonePage::MicrophonePage(audio::IChannelController* controller,
       controller_(controller),
       eqController_(eqController),
       micController_(micController),
+      routing_(dynamic_cast<audio::IDirectRouting*>(micController)),
+      outputs_(dynamic_cast<audio::IAudioDevices*>(micController)),
       settings_(settings) {
     // Start from whatever the chain is already running, so the page reflects the
     // audio rather than resetting it on every visit.
@@ -124,8 +128,12 @@ MicrophonePage::MicrophonePage(audio::IChannelController* controller,
     QVBoxLayout* root = makeScrollPage(this, 16);
     addPageHeader(root,
                   QStringLiteral("Microphone"),
-                  QStringLiteral("Pick your microphone here, then select \"Sonero Microphone\" in "
-                                 "your apps. Every app recording from it hears this chain."));
+                  routing_ != nullptr
+                      ? QStringLiteral("Pick your microphone here and where the processed voice "
+                                       "goes. Apps that record from there hear this chain.")
+                      : QStringLiteral("Pick your microphone here, then select \"Sonero "
+                                       "Microphone\" in your apps. Every app recording from it "
+                                       "hears this chain."));
 
     // --- Chain preset ---
     // First, because Raw (every stage off) is the A/B that makes the page audible.
@@ -152,6 +160,7 @@ MicrophonePage::MicrophonePage(audio::IChannelController* controller,
     QVBoxLayout* input = makeCard(root, QStringLiteral("Input"),
                                   QStringLiteral("The device, its gain, mute and level."));
     buildDeviceRow(input);
+    if (routing_ != nullptr) buildSendRow(input);
 
     // Decibels, not per cent: the gate and compressor below think in decibels too.
     gain_ = sliderRow(input, QStringLiteral("Input gain"), -12, 24,
@@ -181,7 +190,11 @@ MicrophonePage::MicrophonePage(audio::IChannelController* controller,
                        "than the volume. Output level is the loudness applications hear."),
         "Hint", true));
 
-    buildEchoCard(root);
+    // Only where the backend can cancel echo at all; a switch that can never take
+    // effect is worse than none.
+    if (micController_ == nullptr || micController_->micEchoCancellationSupported()) {
+        buildEchoCard(root);
+    }
     buildEqualizerCard(root);
 
     // In the order the signal meets them, so the page reads as the chain does.
@@ -218,6 +231,7 @@ MicrophonePage::MicrophonePage(audio::IChannelController* controller,
             }
 
             device_ = m.value(QStringLiteral("device")).toString();
+            sendTo_ = m.value(QStringLiteral("sendTo")).toString();
             if (echoEnable_ != nullptr) {
                 const QSignalBlocker blockEcho(echoEnable_);
                 echoEnable_->setChecked(m.value(QStringLiteral("echoCancel")).toBool(false));
@@ -273,17 +287,28 @@ MicrophonePage::MicrophonePage(audio::IChannelController* controller,
         micController_->setMicCaptureDevice(device_.toStdString());
     }
     pushMonitor();
-    if (echoEnable_->isChecked()) {
+    if (echoEnable_ != nullptr && echoEnable_->isChecked()) {
         pushEcho();
     }
     refreshEchoSpeakers();
     showEchoState();
-    connect(echoSpeakers_, &QComboBox::activated, this, [this](int index) {
-        echoSpeakersName_ = echoSpeakers_->itemData(index).toString();
-        pushEcho();
-        saveMic();
-        showEchoState();
-    });
+    if (echoSpeakers_ != nullptr) {
+        connect(echoSpeakers_, &QComboBox::activated, this, [this](int index) {
+            echoSpeakersName_ = echoSpeakers_->itemData(index).toString();
+            pushEcho();
+            saveMic();
+            showEchoState();
+        });
+    }
+    if (routing_ != nullptr && sendBox_ != nullptr) {
+        routing_->setMicOutputDevice(sendTo_.toStdString());
+        refreshSendTargets();
+        connect(sendBox_, &QComboBox::activated, this, [this](int index) {
+            sendTo_ = sendBox_->itemData(index).toString();
+            routing_->setMicOutputDevice(sendTo_.toStdString());
+            saveMic();
+        });
+    }
     refreshDevices();
     connect(deviceBox_, &QComboBox::activated, this,
             [this](int index) { selectDevice(deviceBox_->itemData(index).toString()); });
@@ -345,6 +370,32 @@ void MicrophonePage::buildDeviceRow(QVBoxLayout* input) {
     deviceStatus_ = makeLabel(QString(), "Hint", true);
     deviceStatus_->hide();
     input->addWidget(deviceStatus_);
+}
+
+void MicrophonePage::buildSendRow(QVBoxLayout* input) {
+    auto* row = new QHBoxLayout;
+    row->addWidget(caption(QStringLiteral("Send to")));
+    sendBox_ = new QComboBox;
+    row->addWidget(sendBox_, 1);
+    input->addLayout(row);
+    input->addWidget(makeLabel(
+        QStringLiteral("Windows has no Sonero microphone for apps to choose, so the processed "
+                       "voice is played into an output instead. Pick the playback end of a "
+                       "virtual cable (VB-CABLE's \"CABLE Input\", for example), then choose its "
+                       "recording end in Discord, OBS or any other app."),
+        "Hint", true));
+}
+
+void MicrophonePage::refreshSendTargets() {
+    if (sendBox_ == nullptr || outputs_ == nullptr) return;
+    seenOutputsRevision_ = outputs_->devicesRevision();
+    std::vector<std::pair<QString, QString>> items;
+    for (const audio::AudioDevice& dev : outputs_->outputDevices()) {
+        items.emplace_back(QString::fromStdString(dev.description),
+                           QString::fromStdString(dev.name));
+    }
+    fillDeviceCombo(sendBox_, QStringLiteral("Nowhere (meters and \"hear myself\" only)"), items,
+                    sendTo_, QStringLiteral("Not connected"));
 }
 
 void MicrophonePage::refreshDevices() {
@@ -862,6 +913,9 @@ void MicrophonePage::refresh() {
     if (micController_->micEchoCancellationActive() != echoShownActive_) {
         showEchoState();
     }
+    if (outputs_ != nullptr && outputs_->devicesRevision() != seenOutputsRevision_) {
+        refreshSendTargets();
+    }
 
     if (noiseMeter_ != nullptr) {
         // 0 dB of reduction reads as nothing removed, 24 dB as the most the model takes out.
@@ -882,6 +936,9 @@ void MicrophonePage::saveMic() {
     if (echoEnable_ != nullptr) {
         m[QStringLiteral("echoCancel")] = echoEnable_->isChecked();
         m[QStringLiteral("echoSpeakers")] = echoSpeakersName_;
+    }
+    if (sendBox_ != nullptr) {
+        m[QStringLiteral("sendTo")] = sendTo_;
     }
     if (monitorEnable_ != nullptr) {
         m[QStringLiteral("monitor")] = monitorEnable_->isChecked();

@@ -20,6 +20,7 @@ class QTimer;
 class QVBoxLayout;
 
 namespace sonar::audio {
+class IDirectRouting;
 class IEqualizerController;
 class IAudioDevices;
 }
@@ -101,6 +102,11 @@ private:
     std::vector<int> buttonChannel_;
     audio::IEqualizerController* controller_ = nullptr;
     audio::IAudioDevices* devices_ = nullptr;
+    // Windows: the chain runs only through a processing device; this says when it
+    // does not. Null elsewhere.
+    audio::IDirectRouting* routing_ = nullptr;
+    QLabel* processingNote_ = nullptr;
+    void showProcessingNote();
     class QSlider* gain_ = nullptr;
     QCheckBox* autoGain_ = nullptr;
     QLabel* gainValue_ = nullptr;

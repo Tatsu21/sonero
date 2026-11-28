@@ -1,7 +1,9 @@
 #include "hid/BatterySource.h"
 
+#ifdef __linux__
 #include "hid/SteelSeriesBattery.h"
 #include "hid/SysfsBattery.h"
+#endif
 
 namespace sonar::hid {
 
@@ -9,8 +11,11 @@ std::vector<std::unique_ptr<IBatterySource>> defaultBatterySources() {
     std::vector<std::unique_ptr<IBatterySource>> sources;
     // Generic first: the kernel's answer needs no permissions, works while another
     // process holds the HID interface, and survives vendor format changes.
+#ifdef __linux__
     sources.push_back(std::make_unique<SysfsBatterySource>());
     sources.push_back(std::make_unique<SteelSeriesBatterySource>());
+#endif
+    // Elsewhere there are no sources yet, and the Devices page shows no battery.
     return sources;
 }
 

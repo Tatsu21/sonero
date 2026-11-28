@@ -9,7 +9,11 @@
 #include "app/SingleInstance.h"
 #include "app/Updater.h"
 #include "audio/Mixer.h"
+#ifdef _WIN32
+#include "audio/win/WasapiManager.h"
+#else
 #include "audio/PipeWireManager.h"
+#endif
 #include "core/Log.h"
 #include "core/Version.h"
 #include "ui/Theme.h"
@@ -48,7 +52,11 @@ int main(int argc, char* argv[]) {
     {
         // Concrete implementations are chosen here. Scoped so the whole graph is destroyed
         // before the logger shuts down.
+#ifdef _WIN32
+        auto backend = std::make_unique<sonar::audio::WasapiManager>();
+#else
         auto backend = std::make_unique<sonar::audio::PipeWireManager>();
+#endif
         auto mixer = std::make_unique<sonar::audio::Mixer>();
         sonar::Application app(std::move(backend), std::move(mixer));
         app.start(background);

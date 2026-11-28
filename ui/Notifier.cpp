@@ -9,6 +9,7 @@
 #include <QDBusPendingReply>
 #include <QJsonObject>
 #include <QStringList>
+#include <QSystemTrayIcon>
 #include <QVariantMap>
 
 #include "config/SettingsStore.h"
@@ -41,9 +42,31 @@ void Notifier::setEnabled(bool on) {
     }
 }
 
+void Notifier::setTray(QSystemTrayIcon* tray) {
+    tray_ = tray;
+    if (tray_ == nullptr) return;
+    connect(tray_, &QSystemTrayIcon::messageClicked, this, [this] {
+        if (trayClickable_) emit activated();
+    });
+}
+
 void Notifier::notify(const QString& title, const QString& body, Urgency urgency,
                       const QString& icon, bool clickable, const QString& key) {
     if (!enabled_) return;
+#ifdef Q_OS_WIN
+    // No notification service: the tray icon's own toast. A newer message replaces the
+    // one on screen, which is what a key asks for anyway.
+    Q_UNUSED(icon);
+    Q_UNUSED(key);
+    if (tray_ != nullptr) {
+        trayClickable_ = clickable;
+        tray_->showMessage(title, body,
+                           urgency == Critical ? QSystemTrayIcon::Warning
+                                               : QSystemTrayIcon::Information,
+                           urgency == Low ? 4000 : 8000);
+    }
+    return;
+#endif
     QDBusMessage msg =
         QDBusMessage::createMethodCall(kService, kPath, kService, QStringLiteral("Notify"));
 

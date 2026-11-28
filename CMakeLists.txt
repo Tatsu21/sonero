@@ -136,6 +136,10 @@ endif()
 # Export a compile database for clangd / tooling.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# The sources are UTF-8 (comments and a few UI strings carry dashes and arrows);
+# MSVC otherwise reads them in the system code page.
+add_compile_options($<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+
 # Qt meta-object handling. Only moc: the project has no .ui or .qrc files, and
 # AUTOUIC / AUTORCC would scan every source for them on every build.
 set(CMAKE_AUTOMOC ON)
@@ -151,8 +155,15 @@ set(CMAKE_AUTOGEN_ORIGIN_DEPENDS OFF)
 # Network provides QLocalServer/QLocalSocket, used for the single-instance guard.
 find_package(Qt6 REQUIRED COMPONENTS Widgets DBus Network)
 
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
+# The audio backend is the one part that differs by platform: PipeWire on Linux,
+# WASAPI and the Windows audio session API on Windows (no driver - see
+# audio/IDirectRouting.h for what that means for routing).
+if(WIN32)
+    find_package(PkgConfig QUIET)
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
+endif()
 
 # RNNoise is optional, and the microphone's noise suppression is the only thing
 # that needs it. Without it the stage reports itself unavailable and the audio
@@ -164,7 +175,9 @@ pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
 option(SONAR_USE_RNNOISE "Use RNNoise for microphone noise suppression when available" ON)
 set(SONERO_HAVE_RNNOISE OFF)
 if(SONAR_USE_RNNOISE)
-    pkg_check_modules(RNNOISE IMPORTED_TARGET rnnoise)
+    if(PKG_CONFIG_FOUND)
+        pkg_check_modules(RNNOISE IMPORTED_TARGET rnnoise)
+    endif()
     if(NOT RNNOISE_FOUND)
         find_path(RNNOISE_INCLUDE_DIR rnnoise.h)
         find_library(RNNOISE_LIBRARY rnnoise)
@@ -207,16 +220,11 @@ add_library(sonero_core STATIC
     audio/IAudioBackend.h
     audio/IAppRouter.h
     audio/IChannelController.h
+    audio/IDirectRouting.h
     audio/IEqualizerController.h
-    audio/PipeWireManager.h
-    audio/PipeWireManager.cpp
-    audio/MicProcessor.h
-    audio/MicProcessor.cpp
-    audio/ChannelProcessor.h
+    audio/MicLevels.h
     audio/FrameRing.h
     audio/Handoff.h
-    audio/PwStream.h
-    audio/ChannelProcessor.cpp
     audio/DeviceFormat.h
     audio/DeviceFormat.cpp
     audio/Channel.h
@@ -240,17 +248,46 @@ add_library(sonero_core STATIC
     dsp/ChannelChain.cpp
     dsp/NoiseSuppressor.h
     dsp/NoiseSuppressor.cpp
-    hid/SteelSeriesDevice.h
-    hid/SteelSeriesDevice.cpp
     hid/BatterySource.h
-    hid/BatterySource.cpp
-    hid/SysfsBattery.h
-    hid/SysfsBattery.cpp
-    hid/SteelSeriesBattery.h
-    hid/SteelSeriesBattery.cpp)
+    hid/BatterySource.cpp)
+
+if(WIN32)
+    target_sources(sonero_core PRIVATE
+        audio/win/WinUtil.h
+        audio/win/WasapiStream.h
+        audio/win/WasapiStream.cpp
+        audio/win/WinChannel.h
+        audio/win/WinChannel.cpp
+        audio/win/WinMic.h
+        audio/win/WinMic.cpp
+        audio/win/WasapiManager.h
+        audio/win/WasapiManager.cpp
+        hid/SteelSeriesDevice.h
+        hid/SteelSeriesDeviceStub.cpp)
+    # mmdevapi: application loopback; runtimeobject: the per-application output API;
+    # avrt: MMCSS for the audio threads; version: application names.
+    target_link_libraries(sonero_core PUBLIC
+        ole32 uuid avrt mmdevapi runtimeobject version shell32)
+    target_compile_definitions(sonero_core PRIVATE NOMINMAX UNICODE _UNICODE)
+else()
+    target_sources(sonero_core PRIVATE
+        audio/PipeWireManager.h
+        audio/PipeWireManager.cpp
+        audio/MicProcessor.h
+        audio/MicProcessor.cpp
+        audio/ChannelProcessor.h
+        audio/ChannelProcessor.cpp
+        audio/PwStream.h
+        hid/SteelSeriesDevice.h
+        hid/SteelSeriesDevice.cpp
+        hid/SysfsBattery.h
+        hid/SysfsBattery.cpp
+        hid/SteelSeriesBattery.h
+        hid/SteelSeriesBattery.cpp)
+    target_link_libraries(sonero_core PUBLIC PkgConfig::PIPEWIRE)
+endif()
 
 target_include_directories(sonero_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(sonero_core PUBLIC PkgConfig::PIPEWIRE)
 target_compile_definitions(sonero_core PUBLIC
     SONAR_VERSION="${PROJECT_VERSION}"
     SONERO_BUILD_ID="${SONERO_BUILD_ID}")
@@ -340,17 +377,62 @@ target_precompile_headers(sonero_app PRIVATE
 # --- Application executable --------------------------------------------------
 qt_add_executable(Sonero app/main.cpp)
 target_link_libraries(Sonero PRIVATE sonero_app Qt6::Widgets)
+if(WIN32)
+    # A window application (no console behind it), with the icon Explorer shows.
+    set_target_properties(Sonero PROPERTIES WIN32_EXECUTABLE ON)
+    target_sources(Sonero PRIVATE packaging/windows/sonero.rc)
 
-# --- HID probe (dev tool for the SteelSeries base station) -------------------
+    # Put the Qt DLLs and plugins next to the freshly built Sonero.exe, so it starts
+    # straight from the build folder (Windows has no rpath; without this it stops with
+    # "Qt6Widgets.dll was not found"). The installed folder gets the same from the
+    # deploy script below.
+    if(TARGET Qt6::windeployqt)
+        set(SONERO_WINDEPLOYQT "$<TARGET_FILE:Qt6::windeployqt>")
+    else()
+        find_program(SONERO_WINDEPLOYQT windeployqt HINTS "${QT6_INSTALL_PREFIX}/bin")
+    endif()
+    if(SONERO_WINDEPLOYQT)
+        add_custom_command(TARGET Sonero POST_BUILD
+            COMMAND "${SONERO_WINDEPLOYQT}" --no-translations --no-compiler-runtime
+                    --no-system-d3d-compiler --no-opengl-sw "$<TARGET_FILE:Sonero>"
+            COMMENT "Copying the Qt runtime next to Sonero.exe"
+            VERBATIM)
+    endif()
+endif()
+
 include(GNUInstallDirs)
 
-add_executable(hidprobe hid/probe_main.cpp)
-target_link_libraries(hidprobe PRIVATE sonero_core)
+# --- HID probe (dev tool for the SteelSeries base station) -------------------
+if(NOT WIN32)
+    add_executable(hidprobe hid/probe_main.cpp)
+    target_link_libraries(hidprobe PRIVATE sonero_core)
+endif()
 
 # --- Installation (also what the AppImage AppDir is built from) ---------------
 # GNUInstallDirs is included further up.
 
 install(TARGETS Sonero RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+if(WIN32)
+    # A self-contained folder: the executable, the Qt it needs (windeployqt), and
+    # share/sonero next to bin/ - the layout setup::resourcePath() looks in.
+    # Nothing a widgets app does not load: translations (the UI is English), the
+    # software OpenGL fallback, and the D3D compiler Windows 10+ already carries. The
+    # compiler runtime is left to InstallRequiredSystemLibraries below, because
+    # windeployqt would ship vc_redist.x64.exe, which nothing in an MSI runs.
+    qt_generate_deploy_app_script(TARGET Sonero
+        OUTPUT_SCRIPT SONERO_DEPLOY_SCRIPT
+        NO_UNSUPPORTED_PLATFORM_ERROR
+        NO_TRANSLATIONS
+        DEPLOY_TOOL_OPTIONS --no-compiler-runtime --no-opengl-sw --no-system-d3d-compiler)
+    install(SCRIPT ${SONERO_DEPLOY_SCRIPT})
+
+    # msvcp140.dll, vcruntime140.dll and friends next to Sonero.exe (app-local, as
+    # Microsoft allows), so a PC without the Visual C++ Redistributable runs it too.
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
+    set(CMAKE_INSTALL_UCRT_LIBRARIES OFF)  # the UCRT is part of Windows 10 and later
+    include(InstallRequiredSystemLibraries)
+endif()
 
 # Example themes, offered in Profiles alongside whatever the user has imported
 # into ~/.config/Sonero/themes. Read-only: importing one copies it to the user's
@@ -365,13 +447,17 @@ file(GLOB SONERO_THEME_FILES CONFIGURE_DEPENDS
 install(FILES ${SONERO_THEME_FILES} themes/README.md
     DESTINATION ${CMAKE_INSTALL_DATADIR}/sonero/themes)
 
-install(FILES packaging/Sonero.desktop
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+if(NOT WIN32)
+    install(FILES packaging/Sonero.desktop
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+endif()
 
 foreach(icon_size 32 48 64 128 256)
-    install(FILES packaging/icons/sonero-${icon_size}.png
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${icon_size}x${icon_size}/apps
-        RENAME Sonero.png)
+    if(NOT WIN32)
+        install(FILES packaging/icons/sonero-${icon_size}.png
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${icon_size}x${icon_size}/apps
+            RENAME Sonero.png)
+    endif()
     # Second copy kept under a stable name so the running app can install icons
     # into the user's home for desktop integration (portable AppImage builds).
     install(FILES packaging/icons/sonero-${icon_size}.png
@@ -382,9 +468,11 @@ endforeach()
 # it is drawn at 16-24px over an unknown panel colour, so it drops the background
 # tile and uses heavier strokes.
 foreach(icon_size 16 22 24 32 48)
-    install(FILES packaging/icons/sonero-tray-${icon_size}.png
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${icon_size}x${icon_size}/apps
-        RENAME Sonero-tray.png)
+    if(NOT WIN32)
+        install(FILES packaging/icons/sonero-tray-${icon_size}.png
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${icon_size}x${icon_size}/apps
+            RENAME Sonero-tray.png)
+    endif()
     install(FILES packaging/icons/sonero-tray-${icon_size}.png
         DESTINATION ${CMAKE_INSTALL_DATADIR}/sonero/icons)
 endforeach()
@@ -404,6 +492,7 @@ install(FILES packaging/deb/copyright
 install(FILES LICENSE
     DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/sonero)
 
+if(NOT WIN32)
 # Two copies of the udev rule, for the two ways Sonero is delivered:
 #  - /lib/udev/rules.d is where a package's rules live, so installing the .deb
 #    grants SteelSeries HID access immediately (postinst reloads udev).
@@ -413,6 +502,7 @@ install(FILES packaging/udev/70-sonero-steelseries.rules
     DESTINATION lib/udev/rules.d)
 install(FILES packaging/udev/70-sonero-steelseries.rules
     DESTINATION ${CMAKE_INSTALL_DATADIR}/sonero/udev)
+endif()
 
 # --- Debian package (cpack -G DEB) -------------------------------------------
 set(CPACK_PACKAGE_NAME "sonero")
@@ -448,6 +538,35 @@ set(CPACK_DEBIAN_PACKAGE_PROVIDES "linuxsonar")
 
 set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA
     "${CMAKE_CURRENT_SOURCE_DIR}/packaging/deb/postinst;${CMAKE_CURRENT_SOURCE_DIR}/packaging/deb/postrm")
+
+# --- Windows installer (cpack -G WIX) -------------------------------------------
+# An .msi built with the WiX Toolset 4 or later (`dotnet tool install --global wix`,
+# plus `wix extension add -g WixToolset.UI.wixext`). Installs per machine into
+# Program Files\Sonero with a Start menu entry, and shows in Apps & features.
+if(WIN32)
+    set(CPACK_GENERATOR WIX)
+    set(CPACK_PACKAGING_INSTALL_PREFIX "")  # not the .deb's /usr: bin\ straight under the folder
+    set(CPACK_WIX_VERSION 4)
+    set(CPACK_WIX_ARCHITECTURE x64)
+    # Never change this: it is what makes a newer .msi replace an installed one
+    # instead of installing beside it.
+    set(CPACK_WIX_UPGRADE_GUID "6F3B2C1E-8A4D-4E7B-9C25-3D1F0A6B8E42")
+    set(CPACK_PACKAGE_VENDOR "Sonero")
+    set(CPACK_PACKAGE_NAME "Sonero")
+    set(CPACK_PACKAGE_INSTALL_DIRECTORY "Sonero")
+    set(CPACK_PACKAGE_FILE_NAME "Sonero-${PROJECT_VERSION}-windows-x64")
+    set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
+        "Per-application audio mixer, router and equalizer")
+    # Start menu entry, straight in the menu rather than in a folder of its own.
+    set(CPACK_PACKAGE_EXECUTABLES "Sonero;Sonero")
+    set(CPACK_WIX_PROGRAM_MENU_FOLDER ".")
+    set(CPACK_WIX_PRODUCT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/sonero.ico")
+    set(CPACK_WIX_PROPERTY_ARPURLINFOABOUT "${PROJECT_HOMEPAGE_URL}")
+    set(CPACK_WIX_PROPERTY_ARPHELPLINK "${PROJECT_HOMEPAGE_URL}/issues")
+    # The licence page needs a .txt or .rtf; the repository's file has no extension.
+    configure_file(LICENSE "${CMAKE_BINARY_DIR}/LICENSE.txt" COPYONLY)
+    set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_BINARY_DIR}/LICENSE.txt")
+endif()
 
 include(CPack)
 

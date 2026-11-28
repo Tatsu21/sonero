@@ -220,6 +220,52 @@ else without a package, where compiling against the system Qt is quick and leave
 you with a small binary that follows your distribution's own Qt updates instead of
 freezing a copy of them. On Arch the `PKGBUILD` above does exactly this for you.
 
+### Windows
+
+Sonero also runs on Windows 10 and 11, with no driver to install: it talks to
+WASAPI and the Windows audio session API directly. The price of not having a driver
+is that there is no virtual device for applications to play into or record from, so
+a few things work differently:
+
+| | On Windows |
+|---|---|
+| Channels, app routing, volume, mute, solo, balance, meters | Every app keeps playing where it was; its channel drives the app's own Windows volume. Gain stops at 0 dB. |
+| A channel's output device | Moves the channel's apps to that device, as Windows' own per-app output setting does. |
+| Equalizer, harmonic bass, limiter | Needs Windows 11 and a **processing device** (Devices page): a silent output — an unused HDMI or S/PDIF jack, or a virtual cable. Apps are moved there, captured one by one, run through their channel's chain and played on the channel's output. |
+| Microphone chain | The full chain, played to the output you pick under **Send to**. For apps to record it, send it into a virtual cable (VB-CABLE, for example) and select the cable's recording end in the app. |
+| Not available | Echo cancellation, the OBS stream mix, transmission format, Bluetooth codecs, battery levels. |
+
+Windows remembers an app's volume and output per executable. Sonero puts both back
+when it exits, and an app that was not running then is fixed the next time Sonero
+sees it; **Devices → Processing device → Put every application back** resets all
+outputs at once.
+
+Build it from a *x64 Native Tools* prompt (Visual Studio 2022 or later with C++, and
+Qt 6 for `msvc2022_64`):
+
+```bat
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:\Qt\6.8.3\msvc2022_64
+cmake --build build
+ctest --test-dir build --output-on-failure
+cmake --install build --prefix dist\Sonero
+```
+
+`dist\Sonero\bin\Sonero.exe` is then self-contained: the install step copies the Qt
+and Visual C++ runtime it needs next to it.
+
+For an installer, add the WiX Toolset once and run CPack from the build folder:
+
+```bat
+dotnet tool install --global wix --version 5.0.2
+wix extension add -g WixToolset.UI.wixext/5.0.2
+cd build && cpack -G WIX
+```
+
+That gives `Sonero-<version>-windows-x64.msi`: it installs into Program Files with a
+Start menu entry, shows in *Apps & features*, and a newer .msi replaces an older one.
+CI builds both the .msi and a portable zip on every push (the `Sonero-windows`
+artifact).
+
 ---
 
 ## Requirements

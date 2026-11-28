@@ -101,6 +101,11 @@ void SystemSetupTest::appImageDetectionFollowsEnvironment() {
 
 void SystemSetupTest::checksAlwaysReportCoreItems() {
     const std::vector<setup::Check> checks = setup::runChecks();
+#ifdef Q_OS_WIN
+    // Nothing on Windows needs setting up; the page then shows no checklist.
+    QVERIFY(checks.empty());
+    return;
+#endif
     QVERIFY(!checks.empty());
 
     bool sawPipeWire = false, sawUdev = false;
@@ -160,7 +165,25 @@ void SystemSetupTest::initTestCase() {
     QVERIFY(scratch()->isValid());
 }
 
-void SystemSetupTest::init() { qunsetenv("APPIMAGE"); }
+void SystemSetupTest::init() {
+    qunsetenv("APPIMAGE");
+#ifdef Q_OS_WIN
+    // The superseded-bundle cases are about AppImages and the XDG menu entry that
+    // records them; neither exists on Windows, where the menu-entry reader is the Run
+    // key and QFile::link makes a shortcut, not a symlink.
+    static const QStringList bundleCases = {
+        QStringLiteral("removesTheBundleThatRanBefore"),
+        QStringLiteral("keepsTheRunningBundle"),
+        QStringLiteral("keepsABundleReachedBySymlink"),
+        QStringLiteral("keepsABundleReachedByAnUncanonicalPath"),
+        QStringLiteral("refusesAnythingThatIsNotABundleFile"),
+        QStringLiteral("doesNothingWhenNotRunningFromABundle"),
+        QStringLiteral("readsThePreviousBundleFromTheMenuEntry")};
+    if (bundleCases.contains(QLatin1String(QTest::currentTestFunction()))) {
+        QSKIP("AppImage bundles exist only on Linux");
+    }
+#endif
+}
 
 void SystemSetupTest::removesTheBundleThatRanBefore() {
     const QString old = makeBundle(QStringLiteral("Sonero-0.1.1-x86_64.AppImage"));

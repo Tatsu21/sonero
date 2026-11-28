@@ -22,6 +22,7 @@
 #include <QVBoxLayout>
 
 #include "audio/IAudioDevices.h"
+#include "audio/IDirectRouting.h"
 #include "audio/IEqualizerController.h"
 #include "config/SettingsStore.h"
 #include "ui/EqPresetStore.h"
@@ -92,7 +93,11 @@ constexpr std::array<dsp::EqPreset, 24> kBuiltinPresets = {
 EqualizerPage::EqualizerPage(audio::IEqualizerController* controller,
                              config::SettingsStore* settings, audio::IAudioDevices* devices,
                              QWidget* parent)
-    : QWidget(parent), controller_(controller), devices_(devices), settings_(settings) {
+    : QWidget(parent),
+      controller_(controller),
+      devices_(devices),
+      routing_(dynamic_cast<audio::IDirectRouting*>(controller)),
+      settings_(settings) {
     for (auto& s : eq_) {
         dsp::resetBands(s, dsp::BandCount::Bands10);
         s.enabled = true;
@@ -104,6 +109,12 @@ EqualizerPage::EqualizerPage(audio::IEqualizerController* controller,
 
     addPageHeader(root, QStringLiteral("Channels"),
                   QStringLiteral("Per-channel gain, output and equalizer"));
+
+    if (routing_ != nullptr) {
+        processingNote_ = makeLabel(QString(), "Hint", true);
+        root->addWidget(processingNote_);
+        showProcessingNote();
+    }
 
     // Output channels only: the microphone's equalizer lives on its own page.
     QStringList channelLabels;
@@ -261,6 +272,24 @@ void EqualizerPage::flushPending() {
     }
     // Refresh the output list when a sink came or went.
     if (devices_ != nullptr && devices_->devicesRevision() != devicesRevision_) refreshOutputs();
+    showProcessingNote();
+}
+
+void EqualizerPage::showProcessingNote() {
+    if (processingNote_ == nullptr) return;
+    if (routing_->processingActive()) {
+        processingNote_->hide();
+        return;
+    }
+    const std::string problem = routing_->processingProblem();
+    QString text = QStringLiteral(
+        "The equalizer, harmonic bass and limiter are not running: on Windows they need a "
+        "processing device, chosen on the Devices page. Until then each channel sets its "
+        "applications' own volume, mute and balance (gain stops at 0 dB). Everything set "
+        "here is kept and applies as soon as processing starts.");
+    if (!problem.empty()) text += QStringLiteral("\n\n") + QString::fromStdString(problem);
+    processingNote_->setText(text);
+    processingNote_->show();
 }
 
 void EqualizerPage::showEvent(QShowEvent* event) {

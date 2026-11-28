@@ -19,7 +19,9 @@ class QTimer;
 class QVBoxLayout;
 
 namespace sonar::audio {
+class IAudioDevices;
 class IChannelController;
+class IDirectRouting;
 class IEqualizerController;
 class IMicrophoneController;
 }
@@ -90,6 +92,10 @@ private:
     void addReductionMeter(QVBoxLayout* body, std::function<float(const audio::MicLevels&)> read);
     void markCustom();  // a stage was edited: this is no longer the preset's sound
     void buildDeviceRow(QVBoxLayout* input);
+    // Windows: where the processed voice is played, since there is no virtual
+    // microphone for applications to select.
+    void buildSendRow(QVBoxLayout* input);
+    void refreshSendTargets();
     void buildStageCards(QVBoxLayout* root);
     void buildMonitorCard(QVBoxLayout* root);
     void buildEchoCard(QVBoxLayout* root);
@@ -108,6 +114,12 @@ private:
     audio::IChannelController* controller_ = nullptr;
     audio::IEqualizerController* eqController_ = nullptr;
     audio::IMicrophoneController* micController_ = nullptr;
+    // The same backend, where it offers these (null otherwise).
+    audio::IDirectRouting* routing_ = nullptr;
+    audio::IAudioDevices* outputs_ = nullptr;
+    QComboBox* sendBox_ = nullptr;
+    QString sendTo_;  // output the processed voice is played on; empty: nowhere
+    std::uint64_t seenOutputsRevision_ = 0;
     config::SettingsStore* settings_ = nullptr;
     QTimer* timer_ = nullptr;
     QProgressBar* level_ = nullptr;

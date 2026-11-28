@@ -95,6 +95,62 @@ jobs:
             dist/*.deb
             dist/*.AppImage
 
+  # Windows: the WASAPI backend, no driver (see audio/IDirectRouting.h for what that
+  # means for routing). Built and tested on every push; the self-contained folder —
+  # Sonero.exe, the Qt it needs, share/sonero — is uploaded as a zip. Not part of a
+  # release yet: `publish` does not wait for it.
+  windows:
+    runs-on: windows-latest
+    name: windows
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # tags: see the build job
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.*'
+          arch: win64_msvc2022_64
+          cache: true
+
+      # A runner has no audio hardware; the backend's tests are written to pass with
+      # none (no device is a definite state, not a failure).
+      - name: Build and test
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSONAR_USE_SPDLOG=OFF
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure
+
+      - name: Assemble the portable folder
+        shell: pwsh
+        run: |
+          cmake --install build --prefix dist/Sonero
+          Compress-Archive -Path dist/Sonero/* -DestinationPath dist/Sonero-windows-x64.zip
+
+      # The installer. WiX 5, pinned: 6 and later ask for a maintenance-fee EULA.
+      - name: Build the .msi
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+          Push-Location build
+          cpack -G WIX
+          Pop-Location
+          Copy-Item build/Sonero-*-windows-x64.msi dist/
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sonero-windows
+          path: |
+            dist/Sonero-windows-x64.zip
+            dist/Sonero-*-windows-x64.msi
+
   # The same .deb as the build job, for distributions built in a container:
   #
   #   debian:13     ->  Debian 13 (trixie)                  (Qt 6.8)

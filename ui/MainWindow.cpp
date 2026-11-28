@@ -27,7 +27,6 @@
 #include "app/SystemSetup.h"
 #include "app/Updater.h"
 #include "config/SettingsStore.h"
-#include "audio/PipeWireManager.h"
 
 #include "ui/DevicesPage.h"
 #include "ui/EqualizerPage.h"
@@ -359,6 +358,7 @@ void MainWindow::buildTrayIcon() {
     }
     trayIcon_ = new QSystemTrayIcon(trayIcon(), this);
     trayIcon_->setToolTip(QStringLiteral("Sonero"));
+    notifier_->setTray(trayIcon_);
 
     auto* menu = new QMenu(this);
     trayMenu_ = menu;  // showBatteries() inserts its entries at the top

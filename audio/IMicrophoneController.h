@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "audio/IAudioDevices.h"  // DeviceType
-#include "audio/MicProcessor.h"   // MicLevels
+#include "audio/MicLevels.h"
 #include "dsp/MicChain.h"
 
 namespace sonar::audio {
@@ -66,6 +66,9 @@ public:
     // echo-cancel module could not be loaded.
     virtual void setMicEchoCancellation(bool on, const std::string& speakers) = 0;
     [[nodiscard]] virtual bool micEchoCancellationActive() const = 0;
+    // False where the backend has no echo canceller at all; the page then leaves the
+    // control out instead of offering a switch that can never take effect.
+    [[nodiscard]] virtual bool micEchoCancellationSupported() const { return true; }
     // The output it is listening to right now; empty while it is not running.
     [[nodiscard]] virtual std::string micEchoReference() const = 0;
     // The outputs the speakers can be on, and the system default among them.
