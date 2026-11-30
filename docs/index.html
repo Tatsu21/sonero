@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sonero — per-application audio mixer, router and equalizer for Linux</title>
-<meta name="description" content="Free, open-source per-application audio mixer, router and equalizer for Linux, built on PipeWire. Give every app its own volume, equalizer and output device.">
+<title>Sonero — per-application audio mixer, router and equalizer for Linux and Windows</title>
+<meta name="description" content="Free, open-source per-application audio mixer, router and equalizer, built on PipeWire for Linux and also running on Windows. Give every app its own volume, equalizer and output device.">
 <meta name="author" content="Luci">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
 <link rel="canonical" href="https://tatsu21.github.io/sonero/">
@@ -15,14 +15,14 @@
 <meta property="og:site_name" content="Sonero">
 <meta property="og:locale" content="en">
 <meta property="og:url" content="https://tatsu21.github.io/sonero/">
-<meta property="og:title" content="Sonero — per-application audio for Linux">
+<meta property="og:title" content="Sonero — per-application audio for Linux and Windows">
 <meta property="og:description" content="Every app on its own channel, every output device first-class. A mixer, router and equalizer built directly on PipeWire.">
 <meta property="og:image" content="https://tatsu21.github.io/sonero/images/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Sonero — per-application audio mixer, router and equalizer for Linux">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Sonero — per-application audio for Linux">
+<meta name="twitter:title" content="Sonero — per-application audio for Linux and Windows">
 <meta name="twitter:description" content="Every app on its own channel, every output device first-class. Built directly on PipeWire.">
 <meta name="twitter:image" content="https://tatsu21.github.io/sonero/images/og.png">
 <meta name="twitter:image:alt" content="Sonero — per-application audio mixer for Linux">
@@ -35,9 +35,9 @@
   "url": "https://tatsu21.github.io/sonero/",
   "applicationCategory": "MultimediaApplication",
   "applicationSubCategory": "Audio mixer",
-  "operatingSystem": "Linux",
-  "description": "Per-application audio mixer, router and equalizer for Linux, built directly on PipeWire. Every application gets its own volume, equalizer and output device.",
-  "softwareRequirements": "PipeWire 0.3 or newer with WirePlumber, Qt 6.2 or newer, x86-64",
+  "operatingSystem": "Linux, Windows 10, Windows 11",
+  "description": "Per-application audio mixer, router and equalizer, built directly on PipeWire on Linux and on WASAPI on Windows. Every application gets its own volume, equalizer and output device.",
+  "softwareRequirements": "Linux: PipeWire 0.3 or newer with WirePlumber, Qt 6.2 or newer. Windows: Windows 10 or 11. x86-64",
   "downloadUrl": "https://github.com/Tatsu21/sonero/releases",
   "codeRepository": "https://github.com/Tatsu21/sonero",
   "programmingLanguage": "C++",
@@ -54,11 +54,15 @@
     "Six output channels with volume, mute, solo, balance and live meters",
     "Per-application routing that persists across restarts",
     "Per-channel equalizer with 10, 15 or 31 bands and 24 presets",
+    "Harmonic bass synthesis per channel",
     "Automatic per-channel gain",
+    "Microphone chain with RNNoise noise suppression, gate, de-esser, equalizer, compressor and limiter",
     "Routing to USB, Bluetooth, HDMI, S/PDIF and analog outputs",
     "Per-device sample rate, bit depth and Bluetooth codec",
     "Separate streaming mix for OBS",
-    "Headset battery over Bluetooth and USB HID"
+    "Headset battery from the kernel power_supply class, BlueZ and USB HID",
+    "Themes written as JSON files",
+    "Windows 10 and 11 support without a driver"
   ]
 }
 </script>
@@ -213,6 +217,7 @@ th{color:var(--faint); font-size:11.5px; text-transform:uppercase; letter-spacin
 tbody tr:last-child td{border-bottom:0}
 td:first-child{white-space:nowrap}
 .pick{color:var(--ok); font-weight:700}
+.wrapcells td:first-child{white-space:normal; width:34%; color:var(--text); font-weight:600}
 
 /* ---- Honest box ---- */
 .note{background:var(--surface); border:1px solid var(--border);
@@ -250,6 +255,7 @@ footer .fl{margin-top:26px; display:flex; gap:20px; flex-wrap:wrap; align-items:
       <a class="hide-sm" href="#equalizer">Equalizer</a>
       <a class="hide-sm" href="#themes">Themes</a>
       <a class="hide-sm" href="#microphone">Microphone</a>
+      <a class="hide-sm" href="#windows">Windows</a>
       <a href="#install">Install</a>
       <a class="btn sm" href="https://github.com/Tatsu21/sonero">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.7.5.5 5.7.5 12a11.5 11.5 0 0 0 7.9 10.9c.6.1.8-.2.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.4-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.1.1 1.7 1.2 1.7 1.2 1 1.7 2.7 1.2 3.4.9.1-.7.4-1.2.7-1.5-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .4.2.7.8.6A11.5 11.5 0 0 0 23.5 12C23.5 5.7 18.3.5 12 .5z"/></svg>
@@ -263,7 +269,7 @@ footer .fl{margin-top:26px; display:flex; gap:20px; flex-wrap:wrap; align-items:
   <div class="wrap">
     <span class="pill"><span class="dot"></span>Free and open source · MIT</span>
     <h1><span class="name">Sonero</span>
-      <span class="tag">Per-application audio mixer, router and equalizer for Linux.</span></h1>
+      <span class="tag">Per-application audio mixer, router and equalizer for Linux — and Windows.</span></h1>
     <p class="sub">Your game, your call, your music and your browser each get their own
       volume, their own equalizer and their own output device — live, without restarting
       anything. Built directly on PipeWire: no PulseAudio shims, no Wine, no vendor lock-in.</p>
@@ -276,7 +282,7 @@ footer .fl{margin-top:26px; display:flex; gap:20px; flex-wrap:wrap; align-items:
       </a>
       <a class="btn" href="#install">Installation</a>
     </div>
-    <p class="meta">Needs PipeWire 0.3+ · x86-64 · the AppImage carries its own Qt</p>
+    <p class="meta">Linux with PipeWire 0.3+ · Windows 10 and 11 · x86-64</p>
   </div>
 </header>
 
@@ -307,8 +313,8 @@ footer .fl{margin-top:26px; display:flex; gap:20px; flex-wrap:wrap; align-items:
 
       <div class="card"><span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="6" rx="2"/><rect x="13" y="14" width="8" height="6" rx="2"/><path d="M7 10v5a2 2 0 0 0 2 2h4"/></svg></span>
         <h3>App routing that sticks</h3>
-        <p>Every playing application shows up as a chip. Move it to a channel and it
-        stays there across restarts.</p></div>
+        <p>Every playing application shows up as a chip. Drop it on a channel and it moves
+        without a gap in playback — and goes back there the next time it starts.</p></div>
 
       <div class="card"><span class="ico"><svg viewBox="0 0 24 24"><path d="M3 15c3 0 4-8 7-8s4 10 7 10 3-4 4-4"/></svg></span>
         <h3>Equalizer per channel</h3>
@@ -350,16 +356,21 @@ footer .fl{margin-top:26px; display:flex; gap:20px; flex-wrap:wrap; align-items:
         so your viewers hear a different balance than you do.</p></div>
 
       <div class="card"><span class="ico"><svg viewBox="0 0 24 24"><path d="M12 2a4 4 0 0 1 4 4v3a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4z"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/></svg></span>
-        <div class="chead"><h3>Virtual microphone</h3>
-          <a class="todo" href="#honest" title="See what is not finished">Partial</a></div>
-        <p>A <code>Sonero Microphone</code> source your apps can select like any other.
-        Recording works today; the gain, mute and level controls are laid out but not yet
-        wired, and the app greys them out.</p></div>
+        <h3>A microphone chain</h3>
+        <p>A <code>Sonero Microphone</code> source your apps select like any other, running
+        noise suppression, a gate, a de-esser, an equalizer, a compressor and a limiter.
+        Pick the input, hear yourself, and cancel the echo of your speakers.</p></div>
 
       <div class="card"><span class="ico"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>
         <h3>A real desktop app</h3>
         <p>Tray icon with device battery and a compact volume window, notifications,
         autostart at login, and background operation so channels stay alive.</p></div>
+
+      <div class="card"><span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg></span>
+        <h3>Windows too</h3>
+        <p>The same app on Windows 10 and 11, with no driver to install: channels drive
+        each application&rsquo;s own Windows volume and output. <a href="#windows">What
+        differs</a>.</p></div>
 
     </div>
   </div>
@@ -428,7 +439,11 @@ footer .fl{margin-top:26px; display:flex; gap:20px; flex-wrap:wrap; align-items:
         <p style="color:var(--dim); margin:0; font-size:15px">The noise model is RNNoise,
           and it runs ahead of everything else so the gate and the compressor measure
           speech against silence rather than against the room. Presets for podcasting,
-          streaming and meetings; Raw switches every stage off.</p>
+          streaming and meetings; Raw switches every stage off. Choose which microphone
+          feeds it, switch from the page or the tray, and a device you unplug is picked up
+          again when it returns. &ldquo;Hear myself&rdquo; lets you listen to the processed
+          voice, and on speakers echo cancellation takes what the desktop plays back out of
+          the microphone.</p>
       </div>
       <figure>
         <img class="frame" src="images/microphone.png" width="1440" height="1165"
@@ -438,13 +453,57 @@ footer .fl{margin-top:26px; display:flex; gap:20px; flex-wrap:wrap; align-items:
   </div>
 </section>
 
+<section id="windows">
+  <div class="wrap">
+    <p class="eyebrow">Windows</p>
+    <h2>No virtual devices, no driver</h2>
+    <p class="lead">On Linux every channel is a virtual output Sonero processes. Windows
+      offers no such device without a driver of its own, so Sonero creates none: each
+      application keeps playing to its real output, and a channel is the group of
+      applications you put in it. Nothing new appears in Windows&rsquo; sound settings.</p>
+    <div class="tablewrap">
+      <table class="wrapcells">
+        <thead><tr><th>Feature</th><th>On Windows</th></tr></thead>
+        <tbody>
+        <tr><td>Channels, routing, volume, mute, solo, balance, meters</td>
+            <td>A channel drives its applications&rsquo; own Windows volume. Gain stops at
+            0&nbsp;dB, since nothing is amplified on the way.</td></tr>
+        <tr><td>A channel&rsquo;s output device</td>
+            <td>Moves the channel&rsquo;s applications to that device, as Windows&rsquo;
+            own per-app output setting does.</td></tr>
+        <tr><td>Equalizer, harmonic bass, limiter</td>
+            <td>Optional. Needs Windows 11 and a silent <strong>processing device</strong>
+            &mdash; an unused HDMI or S/PDIF jack, or a virtual cable &mdash; that
+            applications are moved to, captured from, processed and played on. Off by
+            default.</td></tr>
+        <tr><td>Microphone chain</td>
+            <td>Runs on the real input and plays to the output you pick under
+            <em>Send to</em>. For apps to record it, send it into a virtual cable and select
+            the cable in the app.</td></tr>
+        <tr><td>Not available</td>
+            <td>Echo cancellation, the OBS stream mix, transmission formats, Bluetooth
+            codecs, battery levels, and noise suppression (the Windows build has no
+            RNNoise yet).</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="color:var(--faint); font-size:14.5px; margin:26px 0 0">
+      Windows remembers an application&rsquo;s volume and output per executable. Sonero
+      puts both back when it exits, and <em>Devices &rarr; Processing device &rarr; Put
+      every application back</em> resets every output at once.</p>
+  </div>
+</section>
+
 <section id="install">
   <div class="wrap">
     <p class="eyebrow">Install</p>
     <h2>Pick the file for your distribution</h2>
     <p class="lead">Every release carries all of these. Pushes to <code>main</code> also
       refresh a <code>dev</code> prerelease, if you would rather run what is being worked on.
-      On Arch there is nothing to download — build the package from the repository instead.</p>
+      On Arch there is nothing to download — build the package from the repository instead.
+      openSUSE and Fedora can also take a package from the
+      <a href="https://build.opensuse.org/package/show/home:Tatsu21/Sonero">openSUSE Build
+      Service</a>, which follows <code>main</code>.</p>
 
     <div class="tablewrap" style="margin-bottom:34px">
       <table>
@@ -459,10 +518,16 @@ footer .fl{margin-top:26px; display:flex; gap:20px; flex-wrap:wrap; align-items:
             <td>Ubuntu 24.04, Linux Mint 22.x</td></tr>
         <tr><td><code>sonero_&lt;version&gt;-ubuntu2604_amd64.deb</code></td>
             <td>Ubuntu 26.04, Linux Mint 23.x</td></tr>
+        <tr><td><code>sonero_&lt;version&gt;-debian13_amd64.deb</code></td>
+            <td>Debian 13 (trixie)</td></tr>
         <tr><td><code>Sonero-&lt;version&gt;-arch-x86_64.AppImage</code></td>
             <td>Arch, if you would rather not build — otherwise the package below</td></tr>
         <tr><td><code>Sonero-&lt;version&gt;-fedora-x86_64.AppImage</code></td>
             <td>Fedora, or a distribution at least as new</td></tr>
+        <tr><td><code>Sonero-&lt;version&gt;-windows-x64.msi</code></td>
+            <td>Windows 10 and 11 — installs into Program Files; a newer one replaces it</td></tr>
+        <tr><td><code>Sonero-&lt;version&gt;-windows-x64.zip</code></td>
+            <td>Windows, as a portable folder</td></tr>
         </tbody>
       </table>
     </div>
@@ -476,8 +541,8 @@ chmod +x Sonero-*-x86_64.AppImage
       </div>
       <div class="snip">
         <div class="head"><b>Debian · Ubuntu · Mint</b><button class="copy" type="button">Copy</button></div>
-<pre><span class="c"># apt pulls in Qt and installs the udev rule</span>
-sudo apt install ./sonero_*-ubuntu2204_amd64.deb</pre>
+<pre><span class="c"># pick the file for your release; apt pulls in Qt and installs the udev rule</span>
+sudo apt install ./sonero_*-ubuntu2404_amd64.deb</pre>
       </div>
       <div class="snip">
         <div class="head"><b>Arch · Manjaro · EndeavourOS</b><button class="copy" type="button">Copy</button></div>
@@ -499,6 +564,14 @@ cmake --build build --parallel
       The AppImage adds itself to your application menu on first run — and deletes the
       bundle it replaces, so old versions do not pile up in your downloads folder. On
       GNOME the tray icon needs the AppIndicator extension.</p>
+    <p style="color:var(--faint); font-size:14.5px; margin:12px 0 0">
+      <strong style="color:var(--dim)">Updates:</strong> <em>Settings &rarr; Updates</em>
+      has a switch, off by default, that asks GitHub once a day whether a newer release
+      exists. The AppImage and the <code>.deb</code> can then update themselves when you
+      press the button — the download is checked against the checksum GitHub published,
+      and the <code>.deb</code> is installed by apt after asking for your password. Every
+      other install is told the command to run. A snap is built too, and waits for the
+      Snap Store to approve classic confinement.</p>
   </div>
 </section>
 
@@ -506,22 +579,19 @@ cmake --build build --parallel
   <div class="wrap">
     <p class="eyebrow">Honest status</p>
     <h2>What is not finished</h2>
-    <p class="lead">These are visible in the app but greyed out and labelled, rather than
-      left looking clickable. Nothing here pretends to work.</p>
+    <p class="lead">What is missing or unproven, said plainly. Nothing in the app pretends
+      to work.</p>
     <div class="note">
       <ul>
-        <li><strong>Profiles</strong> — the page exists and holds themes, but saving a
-          whole audio configuration as a named profile is not implemented.</li>
-        <li><strong>Microphone gate and monitoring</strong> — the source is live, and
-          input gain, mute, the voice equalizer and noise suppression all reach it. The
-          noise gate and &ldquo;hear myself&rdquo; are laid out but not wired; the DSP for
-          them exists and is tested, and has no node to run in yet.</li>
+        <li><strong>Configuration profiles</strong> — the Profiles page exists and holds
+          themes, but saving a whole audio setup as a named profile is not implemented.</li>
         <li><strong>Noise suppression needs RNNoise at build time.</strong> The released
           <code>.deb</code> and AppImage carry it. A build from source finds it only on
           Arch, or after <code>packaging/build-rnnoise.sh</code> — without it that one
-          stage reports itself unavailable and says so in the app.</li>
+          stage reports itself unavailable and says so in the app. The Windows build does
+          not carry it yet.</li>
         <li><strong>SteelSeries hardware EQ</strong> — the dock accepts the HID writes and
-          nothing audible changes. Unsolved, so the card is disabled; the per-channel
+          nothing audible changes. Unsolved, so the app does not offer it; the per-channel
           equalizer runs in software and works with any headset.</li>
         <li><strong>LDAC is untested.</strong> The codec picker ranks it highest, but none
           of the headsets on hand offers it, so that path has never run on real hardware.</li>
@@ -542,8 +612,13 @@ cmake --build build --parallel
             <td>Plus WirePlumber as the session manager. Already running on every current desktop.</td></tr>
         <tr><td>Qt</td><td>6.2</td>
             <td>Widgets, D-Bus and Network. The AppImage carries its own.</td></tr>
+        <tr><td>RNNoise</td><td>0.2</td>
+            <td>Optional, for the microphone&rsquo;s noise suppression. The released
+            <code>.deb</code>s and AppImages carry it.</td></tr>
         <tr><td>CPU</td><td>x86-64</td>
             <td>The DSP is a handful of biquads per channel.</td></tr>
+        <tr><td>Windows</td><td>10</td>
+            <td>Instead of all of the above. The optional equalizer path needs Windows 11.</td></tr>
         </tbody>
       </table>
     </div>
@@ -557,7 +632,8 @@ cmake --build build --parallel
     <p><strong style="color:var(--text)">Why this exists.</strong> A personal project,
       built to learn and to use every day — not a commercial product. No telemetry, no
       account, no "pro" tier: the app opens a single local socket so a second launch
-      reuses the running window, and that is the whole of its networking.</p>
+      reuses the running window, and that is the whole of its networking unless you
+      switch on the update check.</p>
     <p>Written with AI assistance — Anthropic's Claude, used as a pair programmer. Every
       feature started as something a person asked for, and the parts that matter were
       checked against real hardware rather than a model's confidence.</p>

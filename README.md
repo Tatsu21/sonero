@@ -48,7 +48,7 @@ and the built-in one is compiled in, so nothing you write can leave the app unus
 |  | Feature |
 |---|---|
 | 🎚️ | **Six output channels** — Master (System), Game, Chat, Media, Browser, Aux. Volume, mute, solo, balance and live VU meters per channel. |
-| 🧲 | **Drag-free app routing** — every playing app shows up as a chip; move it to a channel and it stays there across restarts. |
+| 🧲 | **Drag-and-drop app routing** — every playing app shows up as a chip; drop it on a channel and it moves there without a gap in playback. The choice is remembered by application name, so it is put back the next time the app starts. |
 | 🎛️ | **Equalizer per channel** in 10, 15 or 31 bands, with 24 built-in presets (music, gaming, voice, movie) plus save / import / export of your own. |
 | 🧠 | **Harmonic bass synthesis, per channel** — a small driver cannot move enough air to reproduce 40 Hz, and boosting 40 Hz only spends excursion distorting everything else. Sonero synthesises the *harmonics* of the bass instead, in the range the driver does reproduce, and your hearing supplies the fundamental that is not there. Crossover, level, how many orders and the even/odd balance are all yours, with an option to replace the lows rather than add to them. |
 | 🔊 | **Per-channel gain, set automatically on request** — it holds the highest gain (up to +6 dB) that keeps the channel's real output clear of full scale: quiet material climbs, a peak that overshoots is taken back by exactly what it overshot. Slow up, immediate down, so nothing breathes. |
@@ -61,6 +61,7 @@ and the built-in one is compiled in, so nothing you write can leave the app unus
 | 🎨 | **Themes you can write** — thirteen colours and a font in a JSON file, with the shades in between derived from them, so a coherent interface costs thirteen decisions rather than thirty-six. An optional style-sheet block covers what colours cannot say. The built-in theme is compiled into the binary and is only ever applied *over*, so there is always a way back. Import, export and switch from the Profiles page. |
 | 💾 | **Everything persists** — first launch gives you sane defaults; every change you make is remembered for the next session. |
 | 🖥️ | **A real desktop app** — tray icon, desktop notifications, autostart at login and background operation so your channels stay alive when the window is closed. The tray menu shows the battery of every connected device and opens a compact volume window for the channels. |
+| 🪟 | **Windows too** — the same app on Windows 10 and 11, with no driver to install. It works on each application's own Windows session instead of virtual devices; see [Windows](#windows) for what that changes. |
 
 <div align="center">
 <img src="docs/images/microphone.png" alt="The microphone page: input levels, the voice equalizer and noise suppression" width="860">
@@ -75,14 +76,18 @@ the parts that are painted rather than styled, like the equalizer curve and the 
 <details>
 <summary><b>Not there yet</b></summary>
 
-Unfinished parts are greyed out and labelled in the app rather than left looking
-clickable, so nothing pretends to work:
+Nothing in the app pretends to work. What is missing or unproven:
 
-- **Profiles** — saving whole configurations as named profiles is not implemented; the
-  tab is disabled.
-- **SteelSeries hardware EQ** — the HID writes are accepted by the dock and change nothing
-  audible; unsolved, so the card is disabled. Use the per-channel equalizer instead, which
-  runs in software and works with any headset.
+- **Configuration profiles** — the Profiles page holds themes today. Saving a whole audio
+  setup (mixer, routing, equalizers) as a named profile to switch between is not
+  implemented.
+- **SteelSeries hardware EQ** — the dock accepts the HID writes and nothing audible changes.
+  Unsolved, so the app does not offer it; the SteelSeries card shows battery only. Use the
+  per-channel equalizer instead, which runs in software and works with any headset.
+- **LDAC** — ranked first by the codec picker, but never run on real hardware (see
+  [Tested hardware](#tested-hardware)).
+- **Noise suppression on Windows** — the Windows build carries no RNNoise yet, so that one
+  stage of the microphone chain reports itself unavailable there.
 
 </details>
 
@@ -100,7 +105,8 @@ The second is that I wanted **to use it**. This is the tool I run on my own mach
 every day; every feature exists because something annoyed me first. That is also why
 there is no telemetry, no account, no "pro" tier and nothing that phones home — the
 app opens a single local socket so a second launch reuses the running window, and
-that is the whole of its networking.
+that is the whole of its networking unless you switch on the update check, which is off
+by default.
 
 It is not a commercial product and it is not trying to become one. It is a personal
 project, released openly in the hope that it is **useful to someone else too** — if
@@ -113,7 +119,7 @@ is built in spare time, by one person, and it will move at that pace.
 ## Install
 
 Download from the **[Releases page](https://github.com/Tatsu21/sonero/releases)** — every
-release carries all of the packages below. Pushes to `main` also refresh a `nightly`
+release carries all of the packages below. Pushes to `main` also refresh a `dev`
 prerelease there if you would rather run what is being worked on; it is rebuilt from
 whatever the branch holds and is not a release.
 
@@ -123,7 +129,7 @@ The best experience: apt pulls in Qt for you, and the package installs the udev 
 that grants SteelSeries HID access, so headset battery works with no extra steps.
 
 ```sh
-sudo apt install ./sonero_0.1.1-ubuntu2204_amd64.deb
+sudo apt install ./sonero_<version>-ubuntu2404_amd64.deb
 ```
 
 | File | For |
@@ -164,7 +170,25 @@ To update, `git pull` and run the command again.
 > reopen, publishing is one approved release away. See
 > [packaging/aur/README.md](packaging/aur/README.md).
 
-### Fedora, openSUSE, anything else — the AppImage
+### openSUSE, Fedora — the openSUSE Build Service
+
+Every green push to `main` also rebuilds the package on the
+[openSUSE Build Service](https://build.opensuse.org/package/show/home:Tatsu21/Sonero)
+(`home:Tatsu21/Sonero`), which produces native packages from the recipes in
+[`packaging/obs/`](packaging/obs/). These follow `main`, not releases — the version
+reads like `0.1.6+git12.abc1234`. Add the repository for your distribution from that page
+if you would rather have your package manager handle updates; otherwise use the
+AppImage below.
+
+### Snap
+
+[`snap/snapcraft.yaml`](snap/snapcraft.yaml) builds a classic-confinement snap, and CI
+builds it on every push. It is **not in the Snap Store yet**: a mixer has to see every
+other application's streams, which strict confinement does not allow, and classic
+confinement waits on the store's approval. Until then, the `.snap` from a CI run
+installs with `sudo snap install --classic --dangerous sonero_*.snap`.
+
+### Anything else — the AppImage
 
 One portable file that carries its own Qt. Nothing is written outside your home
 directory unless you explicitly approve it.
@@ -206,8 +230,12 @@ installed Sonero:
 
 | Installed as | What Sonero does |
 |---|---|
-| pacman, `.deb`, anything under `/usr` | Shows the command for your package manager. It writes nothing — those files belong to pacman or dpkg. |
-| AppImage | Downloads the new bundle next to the current one and restarts into it when you say so. The old bundle removes itself on the new one's first run. |
+| `.deb` | Downloads the package built for your release, checks it against the SHA-256 GitHub published for it, and has `apt-get` install it through `pkexec` — your desktop asks for your password — then restarts. |
+| AppImage | Downloads the new bundle next to the current one, checks it the same way, and restarts into it when you say so. The old bundle removes itself on the new one's first run. |
+| pacman | Shows `yay -Syu sonero`. It writes nothing — those files belong to pacman. |
+| Snap | Nothing to do: snapd refreshes on its own. It shows `sudo snap refresh sonero` for the impatient. |
+| Any other package, or a build tree | Tells you, and links the release page. |
+| Windows | Tells you, and links the release page; the new `.msi` replaces the old one. |
 
 The check sends no identity and no telemetry — it is one HTTPS request to
 `api.github.com`. See [SECURITY.md](SECURITY.md#the-update-check) for what is and is
@@ -243,7 +271,7 @@ That is why a few things work differently:
 | A channel's output device | Moves the channel's apps to that device, as Windows' own per-app output setting does. |
 | Equalizer, harmonic bass, limiter | Optional, because processing a signal means taking it off its direct path. Needs Windows 11 and a **processing device** (Devices page): a silent output — an unused HDMI or S/PDIF jack, or a virtual cable. Apps are moved there, captured one by one, run through their channel's chain and played on the channel's output. Off by default. |
 | Microphone chain | The full chain on the real input, played to the output you pick under **Send to** — there is no virtual "Sonero Microphone". For apps to record it, send it into a virtual cable (VB-CABLE, for example) and select the cable's recording end in the app. |
-| Not available | Echo cancellation, the OBS stream mix, transmission format, Bluetooth codecs, battery levels. |
+| Not available | Echo cancellation, the OBS stream mix, transmission format, Bluetooth codecs, battery levels, and — in the released build, which carries no RNNoise — the microphone's noise suppression. |
 
 Windows remembers an app's volume and output per executable. Sonero puts both back
 when it exits, and an app that was not running then is fixed the next time Sonero
@@ -285,6 +313,7 @@ CI builds both on every push and attaches them to every release.
 | **Qt** | 6.2 | Widgets, D-Bus and Network modules. |
 | **RNNoise** | 0.2 | Optional, and only for the microphone's noise suppression. Packaged on Arch; built by `packaging/build-rnnoise.sh` everywhere else. Without it that one stage reports itself unavailable. |
 | **CPU** | x86-64 | Nothing exotic. Per channel: 31 biquads a side, plus the bass stage's eight and a limiter — a few microseconds a block. |
+| **Windows** | 10 | Instead of PipeWire and the rest. The optional equalizer path needs Windows 11, for per-process audio capture. |
 
 PipeWire is a *recommended*, not a hard, dependency of the `.deb` — installing Sonero
 will never drag in an audio server you did not ask for.
@@ -447,7 +476,8 @@ cmake --build build --parallel
 ./build/Sonero
 ```
 
-Run the test suite (nine suites, QtTest, no audio hardware required):
+Run the test suite (seventeen QtTest suites, no audio hardware required — the
+backend suite is the PipeWire one on Linux and the WASAPI one on Windows):
 
 ```sh
 ctest --test-dir build --output-on-failure
@@ -474,6 +504,7 @@ you the exact commands before running them.
 
 | Option | Default | Effect |
 |---|---|---|
+| `SONAR_USE_RNNOISE` | `ON` | Use RNNoise for the microphone's noise suppression when it is found. Without it the stage reports itself unavailable. |
 | `SONAR_USE_SPDLOG` | `ON` | Log through spdlog when it is installed. Packaged builds set `OFF`: spdlog's Debian package name encodes both its own and libfmt's ABI version, which exists on no other distribution. The built-in logger costs nothing. |
 | `BUILD_TESTING` | `ON` | Build the QtTest suites. |
 | `CMAKE_BUILD_TYPE` | `RelWithDebInfo` | Set explicitly for release builds. |
@@ -485,16 +516,18 @@ falls back to `SONERO_FALLBACK_VERSION` in `CMakeLists.txt` and says so loudly i
 configure output. That fallback is a cache variable, so a packager building a tarball can
 pass the version the package is named after: `-DSONERO_FALLBACK_VERSION=0.1.3`, which is
 what the `PKGBUILD` does. The app shows the exact commit too: **Settings → About** reads
-`0.1.1 (main@1a2b3c)`, or the tag alone on a release build.
+`0.1.6 (main@1a2b3c)`, or the tag alone on a release build.
 
 </details>
 
 > **A note on CI coverage:** the pipeline builds and tests on Ubuntu 22.04, 24.04 and 26.04,
-> and in Arch and Fedora containers — rolling distributions carry the newest toolchains,
-> so they break a build long before an LTS runner notices. It also builds the pacman
-> package with `makepkg`, since that one is compiled on the user's machine rather than
-> shipped. The openSUSE list is the
-> standard equivalent but is not built by CI; open an issue if a package name drifts.
+> Debian 13, in Arch and Fedora containers — rolling distributions carry the newest
+> toolchains, so they break a build long before an LTS runner notices — and on Windows
+> with MSVC. It also builds the pacman package with `makepkg`, since that one is compiled
+> on the user's machine rather than shipped, and the snap. After a green push to `main` it
+> asks the openSUSE Build Service to rebuild, which is where the openSUSE and Fedora
+> recipes are exercised; the `zypper` list above is not built by CI itself, so open an
+> issue if a package name drifts.
 
 ---
 
@@ -517,10 +550,17 @@ Both are reversible by deleting a single file. Details in [docs/INSTALL.md](docs
 ## Where your settings live
 
 ```
-~/.config/Sonero/Sonero/settings.json   mixer, EQ, harmonic bass, routing, preferences
+~/.config/Sonero/Sonero/settings.json   mixer, EQ, harmonic bass, routing, microphone, preferences
 ~/.config/Sonero/Sonero/presets/        saved equalizer presets
 ~/.config/Sonero/Sonero/themes/         imported themes (*.json)
 ```
+
+On Windows the same files live under `%LOCALAPPDATA%\Sonero\Sonero\`.
+
+Two things are written outside that directory, both on Linux: a transmission format you
+pick becomes a per-device drop-in under `~/.config/wireplumber/wireplumber.conf.d/`, and
+autostart is `~/.config/autostart/Sonero.desktop` (on Windows, a value under the user's
+`Run` key).
 
 The update check keeps its switch and the time of the last check in the same file,
 under `updates`. Removing that section turns it back off.
@@ -535,21 +575,27 @@ Sonero keeps the audio engine free of Qt, so it can be tested headlessly and reu
 
 ```
 sonero/
-├── app/       Composition root: main, Application, single-instance guard, autostart
-├── ui/        Qt6 Widgets — pages (Mixer, Channels, Microphone, Devices,
-│   │           Profiles, Settings), the theme engine, and the tray's
-│   │           compact volume window
-│   └── widgets/   ChannelStrip, AppChip, EqCurve, VuMeter
-├── audio/     Backend interfaces + PipeWireManager, the per-channel node pairs,
-│              Mixer, device formats
-├── dsp/       The channel chain: equalizer, harmonic bass, limiter, AutoGain
+├── app/       Composition root: main, Application, single-instance guard, autostart,
+│              system integration checks, the update check
+├── ui/        Qt6 Widgets — pages (Dashboard, Mixer, Channels, Microphone, Devices,
+│   │           Profiles, Settings), the theme engine, notifications and the
+│   │           tray's compact volume window
+│   └── widgets/   ChannelStrip, AppChip, EqCurve, VuMeter, FlowLayout
+├── audio/     Backend interfaces + PipeWireManager, the per-channel node pairs
+│   │          (ChannelProcessor), the microphone node (MicProcessor), Mixer,
+│   │          device formats
+│   └── win/   The Windows backend: WASAPI, audio sessions, per-process capture
+├── dsp/       The channel chain (equalizer, harmonic bass, limiter, AutoGain) and the
+│              microphone chain (noise suppression, gate, de-esser, compressor…)
 ├── hid/       Battery sources — the kernel's power_supply class, and a vendor
 │              HID protocol behind the same interface
 ├── core/      Logging, version string, a std::format stand-in for older toolchains
 ├── config/    Debounced JSON settings store
 ├── themes/    Example themes and the format they are written in
-├── packaging/ .deb, AppImage, icons, udev rules, CI helper scripts
-├── docs/      Install guide and notes
+├── packaging/ .deb, AppImage, AUR, openSUSE Build Service, Windows resources,
+│              icons, udev rules, CI helper scripts
+├── snap/      The snapcraft recipe
+├── docs/      Install guide, app-routing walkthrough, and the project website
 └── tests/     QtTest suites
 ```
 
@@ -566,7 +612,10 @@ not in the input, and no arrangement of the daemon's builtin biquads can do that
 a filter graph is linear by construction. A `module-loopback` taps the same sink at its
 own send level to feed the `Sonero Stream` source OBS records. Applications move between
 channels by rewriting their `target.object` metadata, which PipeWire applies without
-interrupting playback.
+interrupting playback. A channel's node pair only runs while something is linked into its
+sink, so an idle channel costs nothing. The whole path from a new application appearing to
+it playing through a channel is walked through in
+[docs/APP_ROUTING.md](docs/APP_ROUTING.md).
 
 The order in that chain is not a preference. The equalizer comes first because the bass
 stage's crossover should see the signal as it will be heard. The limiter follows the

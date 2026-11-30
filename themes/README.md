@@ -1,12 +1,21 @@
 # Themes
 
 A theme is a JSON file with thirteen colours, a font, and an optional block of Qt
-style sheet. Drop one in `~/.config/Sonero/themes/` — or use **Profiles →
-Import…**, which copies it there — and pick it from the list on that page.
+style sheet. Drop one in `~/.config/Sonero/Sonero/themes/` (on Windows,
+`%LOCALAPPDATA%\Sonero\Sonero\themes\`) — or use **Profiles → Import…**, which
+copies it there — and pick it from the list on that page.
 
-The two files here are examples. `nord.json` is a straight recolour;
-`daylight.json` is a light theme, and the one worth reading if you are writing
-your own, because it shows the one place a light theme needs the escape hatch.
+The files here are examples, and they are installed with Sonero so they appear in
+the list without importing anything:
+
+| file | what it shows |
+|---|---|
+| `nord.json` | a straight recolour, and the shortest way to start your own |
+| `gruvbox.json` | a warm dark palette |
+| `cyberpunk.json` | a loud, saturated one — how far thirteen colours stretch |
+| `phosphor.json` | a monochrome green terminal look |
+| `daylight.json` | a light theme, and the one worth reading if you are writing your own, because it shows the one place a light theme needs the escape hatch |
+| `paper.json` | a second light theme: warm paper tones with a blue accent |
 
 ## What the thirteen colours are
 

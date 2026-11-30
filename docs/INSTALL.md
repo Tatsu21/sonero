@@ -1,23 +1,28 @@
 # Installing Sonero
 
-Three ways to install, depending on what you want:
+Every [release](https://github.com/Tatsu21/sonero/releases) carries the `.deb`s,
+the AppImages and the Windows installer. Pushes to `main` also refresh a `dev`
+prerelease with the same set of files, rebuilt from whatever the branch holds.
 
-| | `.deb` | pacman package | AppImage |
-|---|---|---|---|
-| Distributions | Debian / Ubuntu | Arch and derivatives | any |
-| Needs root | yes (`apt`) | yes (`pacman`) | no |
-| Dependencies | installed by apt | installed by pacman | bundled |
-| SteelSeries headset access | **works immediately** | **works immediately** | needs one click in Settings |
-| Removing it | `sudo apt remove sonero` | `sudo pacman -R sonero` | delete the file |
+| | `.deb` | pacman package | AppImage | Windows `.msi` |
+|---|---|---|---|---|
+| Systems | Debian / Ubuntu / Mint | Arch and derivatives | any Linux | Windows 10 / 11 |
+| Needs admin rights | yes (`apt`) | yes (`pacman`) | no | yes (installer) |
+| Dependencies | installed by apt | installed by pacman | bundled | bundled |
+| SteelSeries headset access | **works immediately** | **works immediately** | needs one click in Settings | — |
+| Updating | from inside Sonero | `yay -Syu` | from inside Sonero | run the new `.msi` |
+| Removing it | `sudo apt remove sonero` | `sudo pacman -R sonero` | delete the file | *Apps & features* |
 
 **Prefer your distribution's package** — the `.deb` on Debian or Ubuntu, the
 `PKGBUILD` in this repository on Arch. Both set everything up, including the udev
-rule that a portable bundle cannot install on its own.
+rule that a portable bundle cannot install on its own. openSUSE and Fedora users can
+also take a package from the [openSUSE Build Service](#the-opensuse-build-service), and
+a [snap](#the-snap) is built but not yet in the store.
 
 ## The Debian package
 
 ```sh
-sudo apt install ./sonero_0.1.0_amd64.deb
+sudo apt install ./sonero_<version>-ubuntu2404_amd64.deb
 ```
 
 apt pulls in Qt and the rest. The package also installs the udev rule granting
@@ -61,8 +66,9 @@ you:
 
 Packages land in `dist/<image-tag>/`, so builds for several targets coexist.
 
-CI builds all three on every push (see `.github/workflows/ci.yml`); download
-the artifact matching the target machine. To build for the distribution you are
+CI builds all four on every push (see `.github/workflows/ci.yml`) and every release
+carries them, named `sonero_<version>-<target>_amd64.deb`; download the one matching
+the target machine. To build for the distribution you are
 already on:
 
 ```sh
@@ -77,7 +83,7 @@ both its own and libfmt's ABI version (`libspdlog1.15-fmt10`), which exists on n
 other distribution. Sonero falls back to its built-in logger, leaving only Qt,
 PipeWire and libc as dependencies.
 
-# The pacman package (Arch and derivatives)
+## The pacman package (Arch and derivatives)
 
 The package is not on the AUR yet: registrations there are closed at the time of
 writing, so it cannot be uploaded. The `PKGBUILD` is finished, though, and builds
@@ -120,12 +126,23 @@ server Sonero drives rather than libraries it links, and installing a mixer
 should not pull an audio server onto a machine running something else. Every
 current Arch desktop already has both.
 
-# The AppImage
+## The AppImage
 
 A single portable file. There is no installer, and nothing is written outside your
 home directory unless you explicitly approve it.
 
-## Run it
+### Which file
+
+| File | For |
+|---|---|
+| `Sonero-<version>-x86_64.AppImage` | **take this one** — built on the oldest glibc, so it runs almost anywhere |
+| `Sonero-<version>-arch-x86_64.AppImage` | Arch, if you would rather not build the package |
+| `Sonero-<version>-fedora-x86_64.AppImage` | Fedora, or a distribution at least as new |
+
+The last two exist because CI builds on those distributions to catch bundling
+regressions; they link a newer glibc and offer nothing the portable one does not.
+
+### Run it
 
 ```sh
 chmod +x Sonero-*-x86_64.AppImage
@@ -137,7 +154,13 @@ entry and icons under `~/.local/share`). That step needs no privileges and is
 repeated silently on every start, so moving the AppImage elsewhere keeps the menu
 entry pointing at the right place.
 
-## Requirements
+**It also deletes the AppImage it replaces.** Updating means downloading a new file,
+so without that every version you ever ran would pile up in `~/Downloads`. It only
+ever removes a bundle a previous run recorded, never a file it went looking for, and
+never the one you just started. If you keep two versions side by side on purpose,
+running one deletes the other.
+
+### Requirements
 
 | Needed | Why | If missing |
 |---|---|---|
@@ -145,6 +168,54 @@ entry pointing at the right place.
 | FUSE 2 | how AppImages mount themselves | `sudo apt install libfuse2` (Debian/Ubuntu), or run with `--appimage-extract-and-run` |
 
 Both are already present on a normal desktop install.
+
+## The openSUSE Build Service
+
+[`home:Tatsu21/Sonero`](https://build.opensuse.org/package/show/home:Tatsu21/Sonero)
+builds native packages from the recipes in [`packaging/obs/`](../packaging/obs/) —
+an RPM spec for openSUSE and Fedora, plus Debian and Arch recipes. CI asks it to
+rebuild after every green push to `main`, so it follows the branch rather than
+releases: versions read like `0.1.6+git12.abc1234`. Pick your distribution on that
+page and add the repository it offers; from then on your package manager updates
+Sonero with the rest of the system.
+
+## The snap
+
+[`snap/snapcraft.yaml`](../snap/snapcraft.yaml) builds a snap on every CI run. It
+uses **classic** confinement, because a mixer has to see and move every other
+application's streams — PipeWire hands a strictly confined snap only its own — and
+the SteelSeries battery needs a udev rule a strict snap cannot install. Classic
+confinement needs the Snap Store's approval, so **the snap is not in the store yet**.
+Until it is, a `.snap` downloaded from a CI run installs with:
+
+```sh
+sudo snap install --classic --dangerous sonero_*.snap
+```
+
+`--dangerous` only means the file is not signed by the store; once the store carries
+it, this becomes `sudo snap install --classic sonero` and snapd keeps it updated.
+
+## Windows
+
+Sonero runs on Windows 10 and 11 with no driver to install. Download
+`Sonero-<version>-windows-x64.msi` from the release and run it: it installs into
+Program Files with a Start menu entry, shows in *Apps & features*, and a newer `.msi`
+replaces an older one. `Sonero-<version>-windows-x64.zip` is the same build as a
+portable folder — unpack it anywhere and run `bin\Sonero.exe`.
+
+Windows offers no virtual audio device without a driver, so Sonero creates none:
+each application keeps playing to its real output, and a channel is the group of
+apps you put in it. Sonero drives their own Windows volume, mute, balance and
+output device. The equalizer, harmonic bass and limiter are optional there and need
+Windows 11 plus a silent **processing device** chosen on the Devices page. Echo
+cancellation, the OBS stream mix, transmission formats, Bluetooth codecs and battery
+levels are not available on Windows, and the released build has no RNNoise, so the
+microphone's noise suppression is unavailable too. The
+[README](../README.md#windows) has the full comparison and the build instructions.
+
+Windows remembers an app's volume and output per executable. Sonero puts both back
+when it exits; **Devices → Processing device → Put every application back** resets
+every output at once.
 
 ## Keeping Sonero up to date
 
@@ -158,15 +229,19 @@ out from where it is running, not from a setting:
 
 | Installed as | The button |
 |---|---|
-| pacman package | Copies `yay -Syu sonero`. Sonero does not touch files pacman owns. |
-| `.deb` | Copies the `apt install` line and links the release page. |
+| `.deb` | Downloads the package built for your release (from `/etc/os-release`), then has `apt-get` install it through `pkexec` — your desktop asks for your password — and restarts. |
 | AppImage | Downloads the new bundle next to the current one, then restarts into it. |
-| Local build | Links the release page; updating is `git pull` and a rebuild. |
+| pacman package | Shows `yay -Syu sonero`. Sonero does not touch files pacman owns. |
+| Snap | Shows `sudo snap refresh sonero`; snapd refreshes on its own anyway. |
+| Another package manager | Tells you; installing stays that package manager's job. |
+| Local build | Shows `git pull && cmake --build build --parallel`. |
+| Windows | Links the release page; run the new `.msi`. |
 
-For the AppImage this is a real self-update: the download lands beside the bundle
-you are running (never over it — the file is mounted for as long as the app is
-open), it has to be an AppImage or it is thrown away, and the old bundle is
-removed by the new one on its first start.
+Every download is checked against the SHA-256 digest GitHub publishes for the
+asset, and then for its shape: an AppImage has to be an AppImage ELF, a `.deb` a
+Debian archive, or it is thrown away. For the AppImage the download lands beside
+the bundle you are running (never over it — the file is mounted for as long as the
+app is open), and the old bundle is removed by the new one on its first start.
 
 The check is a single HTTPS request to `api.github.com` carrying no identity and
 no telemetry. [SECURITY.md](../SECURITY.md#the-update-check) spells out the trust
@@ -192,12 +267,15 @@ udevadm trigger --subsystem-match=hidraw
 
 Undo it by deleting `/etc/udev/rules.d/70-sonero-steelseries.rules`.
 
-#### My headset is not the one Sonero knows about
+#### My headset's battery does not show
 
-Battery level speaks a protocol that differs per model, and Sonero currently ships only
-the SteelSeries Arctis Nova Pro Wireless. Every other headset still plays audio
-perfectly — routing, volume, the equalizer and the mixer need no HID at all — it is
-only the battery percentage that is model-specific.
+Most headsets need nothing: Sonero reads battery from the kernel's
+`/sys/class/power_supply`, which covers any device whose driver reports a level, and
+from BlueZ for Bluetooth. Some headsets report battery *only* over a vendor HID
+protocol of their own, which differs per model — the SteelSeries Arctis Nova Pro
+Wireless is the one implemented. Every headset still plays audio perfectly either
+way — routing, volume, the equalizer and the mixer need no HID at all — it is only
+the battery percentage that can be model-specific.
 
 **You do not have to read the code to add yours.** The repository carries a written
 procedure at [`hid/SKILL.md`](../hid/SKILL.md), meant to be handed to an AI assistant
@@ -208,10 +286,11 @@ and — the part that matters — how to prove the result is real rather than pl
 If you use Claude Code, the same procedure is registered as the `add-hid-headset`
 skill, so `/add-hid-headset` starts it.
 
-It covers battery level and stops there. Sonero can also send an equalizer to the
-Arctis's onboard DSP, but the headset accepts the write without any audible change and
-nobody has worked out why — so the procedure tells an assistant not to attempt onboard
-EQ, sidetone or ANC for a new model, since there is no working example to copy.
+It covers battery level and stops there. Sonero once sent an equalizer to the
+Arctis's onboard DSP, but the headset accepted the write without any audible change and
+nobody has worked out why — so the app no longer offers it, and the procedure tells an
+assistant not to attempt onboard EQ, sidetone or ANC for a new model, since there is no
+working example to copy.
 
 What is asked of you is the physical half an assistant cannot do: plugging the headset
 in, turning it off and on when asked, and saying whether the number it produces
@@ -233,8 +312,9 @@ restart bluetooth`.
 ## Start automatically at login
 
 **Settings → Background → "Start Sonero when I log in"** writes
-`~/.config/autostart/Sonero.desktop`, which launches the app hidden
-(`--background`) so its audio routing is live without a window in your face.
+`~/.config/autostart/Sonero.desktop` (on Windows, a `Sonero` value under the user's
+`HKCU\…\CurrentVersion\Run` key), which launches the app hidden (`--background`) so
+its audio routing is live without a window in your face.
 
 Note that closing the window keeps Sonero running in the background — its
 virtual channels disappear from other apps if the process exits. Use
@@ -248,8 +328,12 @@ instead of starting a second copy.
 ## Where settings live
 
 ```
-~/.config/Sonero/Sonero/settings.json   mixer, EQ, routing, preferences
+~/.config/Sonero/Sonero/settings.json   mixer, EQ, harmonic bass, routing, microphone, preferences
 ~/.config/Sonero/Sonero/presets/        saved equalizer presets
+~/.config/Sonero/Sonero/themes/         imported themes
 ```
 
-Delete that directory to reset Sonero to defaults.
+On Windows: `%LOCALAPPDATA%\Sonero\Sonero\`. Delete that directory to reset Sonero
+to defaults. A transmission format chosen on the Devices page is a separate
+per-device WirePlumber drop-in under `~/.config/wireplumber/wireplumber.conf.d/`;
+delete it to give the device back its own default.
