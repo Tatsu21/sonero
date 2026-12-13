@@ -123,7 +123,8 @@ release carries all of the packages below. Pushes to `main` also refresh a `dev`
 prerelease there if you would rather run what is being worked on; it is rebuilt from
 whatever the branch holds and is not a release.
 
-### Debian, Ubuntu, Linux Mint — the `.deb`
+<details>
+<summary>Debian, Ubuntu, Linux Mint (`.deb`)</summary>
 
 The best experience: apt pulls in Qt for you, and the package installs the udev rule
 that grants SteelSeries HID access, so headset battery works with no extra steps.
@@ -143,7 +144,11 @@ sudo apt install ./sonero_<version>-ubuntu2404_amd64.deb
 > not install on Mint 21. Build for another target with
 > `./packaging/deb/build-deb-docker.sh ubuntu:22.04` — see [docs/INSTALL.md](docs/INSTALL.md).
 
-### Arch, Manjaro, EndeavourOS — a package built from this repo
+</details>
+
+
+<details>
+<summary>Arch, Manjaro, EndeavourOS (yay, .AppImage)</summary>
 
 ```sh
 git clone https://github.com/Tatsu21/sonero.git
@@ -170,7 +175,12 @@ To update, `git pull` and run the command again.
 > reopen, publishing is one approved release away. See
 > [packaging/aur/README.md](packaging/aur/README.md).
 
-### openSUSE, Fedora — the openSUSE Build Service
+</details>
+
+
+
+<details>
+<summary>openSUSE, Fedora (the openSUSE Build Service)</summary>
 
 Every green push to `main` also rebuilds the package on the
 [openSUSE Build Service](https://build.opensuse.org/package/show/home:Tatsu21/Sonero)
@@ -180,7 +190,10 @@ reads like `0.1.6+git12.abc1234`. Add the repository for your distribution from 
 if you would rather have your package manager handle updates; otherwise use the
 AppImage below.
 
-### Snap
+</details>
+
+<details>
+<summary>Snap</summary>
 
 [`snap/snapcraft.yaml`](snap/snapcraft.yaml) builds a classic-confinement snap, and CI
 builds it on every push. It is **not in the Snap Store yet**: a mixer has to see every
@@ -188,7 +201,10 @@ other application's streams, which strict confinement does not allow, and classi
 confinement waits on the store's approval. Until then, the `.snap` from a CI run
 installs with `sudo snap install --classic --dangerous sonero_*.snap`.
 
-### Anything else — the AppImage
+</details>
+
+<details>
+<summary>Anything else — the AppImage</summary>
 
 One portable file that carries its own Qt. Nothing is written outside your home
 directory unless you explicitly approve it.
@@ -220,6 +236,9 @@ Or build one yourself:
 ```sh
 ./packaging/appimage/build-appimage.sh dist
 ```
+
+</details>
+
 
 ### Staying up to date
 
@@ -278,8 +297,10 @@ when it exits, and an app that was not running then is fixed the next time Soner
 sees it; **Devices → Processing device → Put every application back** resets all
 outputs at once.
 
-Build it from a *x64 Native Tools* prompt (Visual Studio 2022 or later with C++, and
-Qt 6 for `msvc2022_64`):
+
+<details>
+<summary>Build it from a *x64 Native Tools* prompt (Visual Studio 2022 or later with C++, and
+Qt 6 for `msvc2022_64`):</summary>
 
 ```bat
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:\Qt\6.8.3\msvc2022_64
@@ -302,6 +323,8 @@ cd build && cpack -G WIX
 That gives `Sonero-<version>-windows-x64.msi`: it installs into Program Files with a
 Start menu entry, shows in *Apps & features*, and a newer .msi replaces an older one.
 CI builds both on every push and attaches them to every release.
+
+</details>
 
 ---
 
@@ -693,3 +716,4 @@ takes that idea further: no vendor requirement, every PipeWire device treated eq
 and the whole audio path open to read. Sonero shares no code with it and is not
 affiliated with, endorsed by, or derived from SteelSeries; "Sonar" is a trademark of
 its respective owner, named here only to credit the inspiration.
+
