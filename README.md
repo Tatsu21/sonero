@@ -148,7 +148,7 @@ sudo apt install ./sonero_<version>-ubuntu2404_amd64.deb
 
 
 <details>
-<summary>Arch, Manjaro, EndeavourOS (yay, .AppImage)</summary>
+<summary>Arch, Manjaro, EndeavourOS (yay for now)</summary>
 
 ```sh
 git clone https://github.com/Tatsu21/sonero.git
