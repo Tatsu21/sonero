@@ -283,10 +283,10 @@ void EqualizerPage::showProcessingNote() {
     }
     const std::string problem = routing_->processingProblem();
     QString text = QStringLiteral(
-        "The equalizer, harmonic bass and limiter are not running: on Windows they need a "
-        "processing device, chosen on the Devices page. Until then each channel sets its "
-        "applications' own volume, mute and balance (gain stops at 0 dB). Everything set "
-        "here is kept and applies as soon as processing starts.");
+        "The equalizer, harmonic bass and limiter are not running right now, so each channel "
+        "only sets its applications' own volume, mute and balance (gain stops at 0 dB). "
+        "Everything set here is kept and applies as soon as processing starts — see Channel "
+        "processing on the Devices page.");
     if (!problem.empty()) text += QStringLiteral("\n\n") + QString::fromStdString(problem);
     processingNote_->setText(text);
     processingNote_->show();

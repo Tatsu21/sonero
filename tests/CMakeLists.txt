@@ -6,6 +6,11 @@ if(WIN32)
     target_link_libraries(WasapiManagerTest PRIVATE sonero_core Qt6::Test)
     add_test(NAME WasapiManagerTest COMMAND WasapiManagerTest)
     set(SONERO_BACKEND_TEST WasapiManagerTest)
+    # Hardware check, run by hand: it moves an application and plays a tone, so it
+    # is not registered with ctest.
+    add_executable(WasapiLiveDiagnostic WasapiLiveDiagnostic.cpp)
+    target_link_libraries(WasapiLiveDiagnostic PRIVATE sonero_core winmm)
+    target_compile_definitions(WasapiLiveDiagnostic PRIVATE NOMINMAX UNICODE _UNICODE)
 else()
     add_executable(PipeWireManagerTest PipeWireManagerTest.cpp)
     target_link_libraries(PipeWireManagerTest PRIVATE sonero_core Qt6::Test)

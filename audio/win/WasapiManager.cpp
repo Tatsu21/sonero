@@ -262,6 +262,8 @@ struct Session {
     int appliedMute = -1;
     float appliedBalance = 0.0f;
     bool processed = false;  // captured into a channel engine: the engine does the rest
+    // Processing on, but still playing elsewhere since this tick (0 = it is not).
+    ULONGLONG strandedSince = 0;
 
     // Linear gains applied, for scaling the (pre-volume) meter to what is heard.
     float meterLeft = 1.0f;
@@ -290,6 +292,8 @@ struct WasapiManager::Impl {
     std::string processingDevice;
     std::string processingProblem;
     bool processingActive = false;
+    std::string processingInUse;               // the resolved device while active
+    std::vector<std::string> processingPending;  // display names, see IDirectRouting
     std::string micChosen;
     std::string micActive;
     std::string micOutput;
@@ -324,6 +328,7 @@ struct WasapiManager::Impl {
     std::unordered_map<std::wstring, Session> sessions;  // by session instance id
     std::unordered_map<std::string, ComPtr<IAudioEndpointVolume>> endpointVolumes;
     std::unordered_map<DWORD, std::wstring> movedProcesses;  // pid -> endpoint we set
+    std::string automaticPick;  // last automatic processing device, kept while it qualifies
     std::set<std::wstring> ledger;  // image paths moved and not yet put back
     std::wstring ledgerPath;
     // Each application's volume and mute from before Sonero first touched it, by
@@ -749,6 +754,7 @@ void WasapiManager::Impl::applyRouting() {
     std::string processing;
     std::string defaultOut;
     std::set<std::string> present;
+    std::vector<AudioDevice> outputsNow;
     std::string micChosenNow;
     std::string micOutputNow;
     std::vector<MicInputDevice> inputsNow;
@@ -764,6 +770,7 @@ void WasapiManager::Impl::applyRouting() {
         processing = processingDevice;
         defaultOut = defaultOutput;
         for (const AudioDevice& dev : outputs) present.insert(dev.name);
+        outputsNow = outputs;
         micChosenNow = micChosen;
         micOutputNow = micOutput;
         inputsNow = inputs;
@@ -773,6 +780,37 @@ void WasapiManager::Impl::applyRouting() {
 
     // Is processing usable right now, and if not, why not.
     std::string problem;
+    if (processing == IDirectRouting::kAutomatic) {
+        // Not where anything is meant to be heard: the channels' outputs, the
+        // microphone's, or an output some application plays to by its own choice.
+        std::vector<std::string> excluded;
+        for (const std::string& out : outputsWanted) {
+            if (!out.empty()) excluded.push_back(out);
+        }
+        if (!micOutputNow.empty()) excluded.push_back(micOutputNow);
+        std::vector<std::string> busy;
+        for (const auto& [key, s] : sessions) {
+            if (!s.active) continue;
+            // Ours: moved there this run, or by an earlier one (Windows kept the move,
+            // so the application starts on the old pick before it is moved again).
+            const auto moved = movedProcesses.find(s.pid);
+            const bool ours = (moved != movedProcesses.end() && moved->second == s.deviceId) ||
+                              ledger.count(s.appKey) != 0;
+            if (!ours) busy.push_back(toUtf8(s.deviceId));
+        }
+        processing = WasapiManager::pickProcessingDevice(outputsNow, defaultOut, excluded, busy,
+                                                         automaticPick);
+        if (processing != automaticPick) {
+            log::info("Windows audio: processing automatically through {}",
+                      processing.empty() ? std::string("(nothing free)") : processing);
+            automaticPick = processing;
+        }
+        if (processing.empty()) {
+            problem = "No free output to process through: every output is the default, a "
+                      "channel's output, or in use. An unused HDMI or S/PDIF output is "
+                      "enough — a monitor's, for example.";
+        }
+    }
     if (!processing.empty()) {
         if (present.count(processing) == 0) {
             problem = "The processing device is not connected.";
@@ -795,8 +833,9 @@ void WasapiManager::Impl::applyRouting() {
     // never into the processing device itself.
     const auto outputFor = [&](ChannelId ch) -> std::string {
         const std::string& wanted = outputsWanted[channelIndex(ch)];
-        if (!wanted.empty() && present.count(wanted) != 0) return wanted;
-        return {};
+        if (wanted.empty() || present.count(wanted) == 0) return {};
+        if (processingOn && wanted == processing) return {};
+        return wanted;
     };
     const auto channelOf = [&](const std::wstring& appKey) {
         const auto it = appChannel.find(appKey);
@@ -870,6 +909,21 @@ void WasapiManager::Impl::applyRouting() {
         if (ch == ChannelId::Microphone) continue;
         const std::string out = outputFor(ch);
         engines[channelIndex(ch)]->update(captures[channelIndex(ch)], toWide(out));
+    }
+
+    // Applications still playing elsewhere a while after the move. One that follows
+    // its new output does so within a second; past three it is waiting for a restart,
+    // or chose its own output.
+    std::set<std::wstring> stranded;  // appKeys
+    const ULONGLONG now = GetTickCount64();
+    for (auto& [key, s] : sessions) {
+        const bool elsewhere = processingOn && s.active && s.deviceId != processingId;
+        if (!elsewhere) {
+            s.strandedSince = 0;
+            continue;
+        }
+        if (s.strandedSince == 0) s.strandedSince = now;
+        if (now - s.strandedSince >= 3000) stranded.insert(s.appKey);
     }
 
     // 3. Session volumes. A processed session stays at unity — the capture taps it
@@ -948,6 +1002,13 @@ void WasapiManager::Impl::applyRouting() {
     const std::lock_guard<std::mutex> lock(mutex);
     processingProblem = problem;
     processingActive = processingOn;
+    processingInUse = processingOn ? processing : std::string();
+    processingPending.clear();
+    for (const std::wstring& key : stranded) {
+        if (const auto it = apps.find(key); it != apps.end()) {
+            processingPending.push_back(it->second.name);
+        }
+    }
     if (micActive != (mic.capturing() ? micTarget : std::string())) {
         micActive = mic.capturing() ? micTarget : std::string();
         inputsRevision.fetch_add(1);
@@ -1337,6 +1398,51 @@ bool WasapiManager::processingActive() const {
 std::string WasapiManager::processingProblem() const {
     const std::lock_guard<std::mutex> lock(impl_->mutex);
     return impl_->processingProblem;
+}
+
+std::string WasapiManager::processingDeviceInUse() const {
+    const std::lock_guard<std::mutex> lock(impl_->mutex);
+    return impl_->processingInUse;
+}
+
+std::vector<std::string> WasapiManager::processingPending() const {
+    const std::lock_guard<std::mutex> lock(impl_->mutex);
+    return impl_->processingPending;
+}
+
+std::string WasapiManager::pickProcessingDevice(const std::vector<AudioDevice>& outputs,
+                                                const std::string& defaultOutput,
+                                                const std::vector<std::string>& excluded,
+                                                const std::vector<std::string>& busy,
+                                                const std::string& previous) {
+    const auto listed = [](const std::vector<std::string>& list, const std::string& name) {
+        return std::find(list.begin(), list.end(), name) != list.end();
+    };
+    // Lower is better; -1 never qualifies.
+    const auto rank = [](DeviceType type) {
+        switch (type) {
+            case DeviceType::Hdmi:      return 0;
+            case DeviceType::Spdif:     return 1;
+            case DeviceType::Other:     return 2;  // virtual cables and the like
+            case DeviceType::Analog:    return 3;
+            case DeviceType::Usb:       return 4;
+            case DeviceType::Bluetooth: return -1;  // a headset someone may be wearing
+            case DeviceType::System:    return -1;
+        }
+        return -1;
+    };
+    const auto qualifies = [&](const AudioDevice& dev) {
+        return rank(dev.type) >= 0 && dev.name != defaultOutput && !listed(excluded, dev.name) &&
+               !listed(busy, dev.name);
+    };
+
+    const AudioDevice* best = nullptr;
+    for (const AudioDevice& dev : outputs) {
+        if (!qualifies(dev)) continue;
+        if (dev.name == previous) return dev.name;
+        if (best == nullptr || rank(dev.type) < rank(best->type)) best = &dev;
+    }
+    return best != nullptr ? best->name : std::string();
 }
 
 void WasapiManager::resetApplicationOutputs() {

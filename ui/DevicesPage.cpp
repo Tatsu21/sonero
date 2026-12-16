@@ -22,6 +22,8 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QSizePolicy>
+#include <QStringList>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -198,30 +200,48 @@ DevicesPage::DevicesPage(audio::IAudioDevices* devices, audio::IDeviceFormats* f
 
 void DevicesPage::buildProcessingCard(QVBoxLayout* root) {
     QVBoxLayout* body = makeCard(
-        root, QStringLiteral("Processing device"),
-        QStringLiteral("Windows gives Sonero no virtual output of its own, so to run a "
-                       "channel's equalizer, harmonic bass and limiter, applications are "
-                       "moved to an output you never listen to, captured there, processed and "
-                       "played on the channel's real output."),
+        root, QStringLiteral("Channel processing"),
+        QStringLiteral("Runs each channel's equalizer, harmonic bass and limiter. Windows gives "
+                       "Sonero no virtual output of its own, so applications play into a spare "
+                       "output nobody listens to — Sonero picks one by itself — and each channel "
+                       "takes its applications from there, processes them and plays them on "
+                       "its real output."),
         10);
+
+    processingState_ = makeLabel(QString(), "Hint", true);
+    body->addWidget(processingState_);
+
+    auto* toggle = new QPushButton(QStringLiteral("Advanced ▸"));
+    toggle->setCheckable(true);
+    toggle->setFlat(true);
+    toggle->setCursor(Qt::PointingHandCursor);
+    toggle->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    body->addWidget(toggle);
+
+    processingAdvanced_ = new QWidget;
+    auto* advanced = new QVBoxLayout(processingAdvanced_);
+    advanced->setContentsMargins(0, 0, 0, 0);
+    advanced->setSpacing(10);
+    processingAdvanced_->hide();
+    body->addWidget(processingAdvanced_);
+    connect(toggle, &QPushButton::toggled, this, [this, toggle](bool open) {
+        toggle->setText(open ? QStringLiteral("Advanced ▾") : QStringLiteral("Advanced ▸"));
+        processingAdvanced_->setVisible(open);
+    });
 
     auto* row = new QHBoxLayout;
     row->setSpacing(8);
-    row->addWidget(makeLabel(QStringLiteral("Device"), "CardKey"));
+    row->addWidget(makeLabel(QStringLiteral("Processing output"), "CardKey"));
     processingCombo_ = new QComboBox;
     row->addWidget(processingCombo_, 1);
-    body->addLayout(row);
-
-    body->addWidget(makeLabel(
-        QStringLiteral("Pick something silent: an HDMI or S/PDIF output with nothing "
-                       "plugged in, or a virtual cable. Not your speakers or headset, and not "
-                       "the Windows default output. An application that is already playing "
-                       "moves the next time it opens its sound (restart it if it does not); "
-                       "one that picks its own output stays put and keeps plain volume "
-                       "control."),
+    advanced->addLayout(row);
+    advanced->addWidget(makeLabel(
+        QStringLiteral("Automatic picks an output with nothing playing on it — HDMI or S/PDIF "
+                       "first — and never the Windows default, a channel's output or a "
+                       "Bluetooth device. Choose one yourself only if the automatic pick is "
+                       "an output you do listen to. Off: channels set each application's own "
+                       "volume, mute and balance, and the equalizer does not run."),
         "Hint", true));
-    processingState_ = makeLabel(QString(), "Hint", true);
-    body->addWidget(processingState_);
 
     // Windows keeps the move per application, even for one that is not running when
     // Sonero stops; this is the way back that does not depend on Sonero seeing it again.
@@ -232,21 +252,26 @@ void DevicesPage::buildProcessingCard(QVBoxLayout* root) {
     resetRow->addWidget(
         makeLabel(QStringLiteral("Windows remembers the move per application. Sonero undoes it "
                                  "whenever it sees the application, but one you start while "
-                                 "Sonero is not running still plays to the processing device. "
+                                 "Sonero is not running still plays to the processing output. "
                                  "This sends every application back to the default output — "
                                  "including any you set yourself in Windows' volume mixer."),
                   "Hint", true),
         1);
-    body->addLayout(resetRow);
+    advanced->addLayout(resetRow);
     connect(reset, &QPushButton::clicked, this, [this] {
         routing_->resetApplicationOutputs();
         processingState_->setText(QStringLiteral("Applications are back on the default output."));
     });
 
+    // Its own key: the earlier "processingDevice" had no automatic choice, and an old
+    // manual pick (often the default output, which cannot work) must not outlive it.
+    processingDevice_ = QString::fromUtf8(audio::IDirectRouting::kAutomatic.data(),
+                                          static_cast<int>(audio::IDirectRouting::kAutomatic.size()));
     if (settings_ != nullptr) {
-        processingDevice_ = settings_->section(QStringLiteral("windowsRouting"))
-                                .value(QStringLiteral("processingDevice"))
-                                .toString();
+        const QJsonObject section = settings_->section(QStringLiteral("windowsRouting"));
+        if (section.contains(QStringLiteral("processing"))) {
+            processingDevice_ = section.value(QStringLiteral("processing")).toString();
+        }
     }
     routing_->setProcessingDevice(processingDevice_.toStdString());
     syncProcessingDevices();
@@ -255,7 +280,8 @@ void DevicesPage::buildProcessingCard(QVBoxLayout* root) {
         routing_->setProcessingDevice(processingDevice_.toStdString());
         if (settings_ != nullptr) {
             QJsonObject section = settings_->section(QStringLiteral("windowsRouting"));
-            section[QStringLiteral("processingDevice")] = processingDevice_;
+            section.remove(QStringLiteral("processingDevice"));
+            section[QStringLiteral("processing")] = processingDevice_;
             settings_->putSection(QStringLiteral("windowsRouting"), section);
         }
         // The backend decides on its own thread; the timer shows the outcome.
@@ -265,28 +291,57 @@ void DevicesPage::buildProcessingCard(QVBoxLayout* root) {
 
 void DevicesPage::syncProcessingDevices() {
     if (processingCombo_ == nullptr || devices_ == nullptr) return;
-    std::vector<std::pair<QString, QString>> items;
+    const QSignalBlocker block(processingCombo_);
+    processingCombo_->clear();
+    processingCombo_->addItem(QStringLiteral("Automatic (recommended)"),
+                              QString::fromUtf8(audio::IDirectRouting::kAutomatic.data(),
+                                                static_cast<int>(
+                                                    audio::IDirectRouting::kAutomatic.size())));
+    processingCombo_->addItem(QStringLiteral("Off — no equalizer, volume control only"),
+                              QString());
     for (const audio::AudioDevice& dev : devices_->outputDevices()) {
-        items.emplace_back(QString::fromStdString(dev.description),
-                           QString::fromStdString(dev.name));
+        processingCombo_->addItem(QString::fromStdString(dev.description),
+                                  QString::fromStdString(dev.name));
     }
-    fillDeviceCombo(processingCombo_,
-                    QStringLiteral("Off — channels control each application's own volume"),
-                    items, processingDevice_, QStringLiteral("Not connected"));
+    if (processingCombo_->findData(processingDevice_) < 0) {
+        processingCombo_->addItem(QStringLiteral("Not connected"), processingDevice_);
+    }
+    processingCombo_->setCurrentIndex(std::max(0, processingCombo_->findData(processingDevice_)));
 }
 
 void DevicesPage::showProcessingState() {
     if (processingState_ == nullptr) return;
     QString text;
     if (routing_->processingActive()) {
-        text = QStringLiteral("Active. Applications play through their channel's full chain.");
+        // The device's own name, as the list above shows it.
+        const std::string inUse = routing_->processingDeviceInUse();
+        QString name = QString::fromStdString(inUse);
+        if (devices_ != nullptr) {
+            for (const audio::AudioDevice& dev : devices_->outputDevices()) {
+                if (dev.name == inUse) name = QString::fromStdString(dev.description);
+            }
+        }
+        const bool automatic = processingDevice_.toStdString() == audio::IDirectRouting::kAutomatic;
+        text = QStringLiteral("Active — applications play through their channel's equalizer, "
+                              "via %1%2.")
+                   .arg(name, automatic ? QStringLiteral(" (picked automatically)") : QString());
+        const std::vector<std::string> pending = routing_->processingPending();
+        if (!pending.empty()) {
+            QStringList names;
+            for (const std::string& n : pending) names << QString::fromStdString(n);
+            text += QStringLiteral("\n\nNot processed yet: %1. They were playing before "
+                                   "processing started — restart them, or the sound in them, "
+                                   "and they join. One that keeps its own output (set in its "
+                                   "audio settings) stays on plain volume control.")
+                        .arg(names.join(QStringLiteral(", ")));
+        }
     } else if (const std::string problem = routing_->processingProblem(); !problem.empty()) {
         text = QString::fromStdString(problem);
     } else if (processingDevice_.isEmpty()) {
         text = QStringLiteral("Off. Channels set volume, mute and balance on each application "
-                              "directly; the equalizer waits for a processing device.");
+                              "directly; the equalizer does not run. Turn it on under Advanced.");
     } else {
-        text = QStringLiteral("Applying…");
+        text = QStringLiteral("Starting…");
     }
     processingState_->setText(text);
 }

@@ -22,7 +22,8 @@ namespace sonar::audio {
 // A channel is the set of applications routed to it:
 //  - by default it drives their own Windows sessions — volume, mute and balance — and
 //    reads their meters, and its output selection moves them to that device;
-//  - with a processing device chosen, its applications are moved there instead and
+//  - with a processing device (picked automatically, or chosen), its applications are
+//    moved there instead and
 //    captured from it, run through the channel's full chain, and played on the
 //    channel's output. An application that will not move (one that picked its own
 //    device) stays under session control, so it is never silent and never doubled.
@@ -107,7 +108,9 @@ public:
     void setProcessingDevice(const std::string& deviceName) override;
     [[nodiscard]] std::string processingDevice() const override;
     [[nodiscard]] bool processingActive() const override;
+    [[nodiscard]] std::string processingDeviceInUse() const override;
     [[nodiscard]] std::string processingProblem() const override;
+    [[nodiscard]] std::vector<std::string> processingPending() const override;
     void resetApplicationOutputs() override;
     void setMicOutputDevice(const std::string& deviceName) override;
     [[nodiscard]] std::string micOutputDevice() const override;
@@ -115,6 +118,18 @@ public:
     // Which input the microphone captures: the chosen one while connected, else the
     // system default — unless that is Bluetooth, which capturing would force from
     // its music profile into its headset profile. "" = nothing. Same rule as Linux.
+    // The output automatic processing runs through: one nobody is listening to.
+    // Never the default output, a Bluetooth device, or anything in `excluded` (the
+    // channels' and the microphone's outputs) or `busy` (something else plays there).
+    // `previous` is kept while it still qualifies, so a hotplug elsewhere does not
+    // move every application; otherwise HDMI, then S/PDIF, virtual devices, analog,
+    // USB. "" when nothing qualifies.
+    [[nodiscard]] static std::string pickProcessingDevice(const std::vector<AudioDevice>& outputs,
+                                                          const std::string& defaultOutput,
+                                                          const std::vector<std::string>& excluded,
+                                                          const std::vector<std::string>& busy,
+                                                          const std::string& previous);
+
     [[nodiscard]] static std::string resolveMicTarget(const std::string& chosen,
                                                       const std::string& systemDefault,
                                                       const std::vector<MicInputDevice>& connected);

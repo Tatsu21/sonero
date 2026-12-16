@@ -1,6 +1,8 @@
 #pragma once
 
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace sonar::audio {
 
@@ -10,7 +12,8 @@ namespace sonar::audio {
 // them to record from, so where the audio goes is the user's call:
 //
 //  - Processing device: an output nobody listens to (a spare HDMI or S/PDIF jack, or
-//    a third-party virtual cable). Applications are moved onto it, each channel
+//    a third-party virtual cable), chosen automatically unless the user picks one.
+//    Applications are moved onto it, each channel
 //    captures its own applications from there, runs its full chain — equalizer,
 //    harmonic bass, limiter — and plays the result on the real output. Without one,
 //    a channel controls its applications' own volume, mute and balance, and the
@@ -25,13 +28,23 @@ class IDirectRouting {
 public:
     virtual ~IDirectRouting() = default;
 
-    // "" turns processing off.
+    // What setProcessingDevice() takes to let the backend pick a free output itself.
+    static constexpr std::string_view kAutomatic = "auto";
+
+    // kAutomatic, a device name, or "" to turn processing off.
     virtual void setProcessingDevice(const std::string& deviceName) = 0;
     [[nodiscard]] virtual std::string processingDevice() const = 0;
     // True while a processing device is chosen, present and usable.
     [[nodiscard]] virtual bool processingActive() const = 0;
+    // The device processing runs through right now — the automatic pick, or the chosen
+    // one; "" while processing is not active.
+    [[nodiscard]] virtual std::string processingDeviceInUse() const = 0;
     // Why a chosen device is not being used; empty while it is, or while none is chosen.
     [[nodiscard]] virtual std::string processingProblem() const = 0;
+    // Applications that still play outside the processing device a few seconds after
+    // being moved: started before processing, they move when they next open their
+    // sound — or never, if they picked their own output. Display names.
+    [[nodiscard]] virtual std::vector<std::string> processingPending() const = 0;
 
     // Windows remembers an application's output by executable, so one that was moved and
     // is not running when Sonero stops keeps that output until it next runs alongside

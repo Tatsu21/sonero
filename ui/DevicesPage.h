@@ -87,7 +87,8 @@ private:
     void syncFormatDevices();            // refill the ALSA-device selector
     void loadFormatForSelectedDevice();  // fill rate/depth for the chosen device
     void applyFormat();
-    // Windows: the output applications are moved to so channels can process them.
+    // Windows: the output applications are moved to so channels can process them —
+    // picked automatically, with a manual choice under "Advanced".
     void buildProcessingCard(QVBoxLayout* root);
     void syncProcessingDevices();
     void showProcessingState();
@@ -96,7 +97,9 @@ private:
     audio::IDirectRouting* routing_ = nullptr;  // the same backend, where it offers it
     QComboBox* processingCombo_ = nullptr;
     QLabel* processingState_ = nullptr;
-    QString processingDevice_;  // endpoint chosen; empty: processing off
+    QWidget* processingAdvanced_ = nullptr;  // the manual choice, folded away
+    // IDirectRouting::kAutomatic, an endpoint chosen by hand, or empty: processing off.
+    QString processingDevice_;
     audio::IDeviceFormats* formats_ = nullptr;
     config::SettingsStore* settings_ = nullptr;
     Notifier* notifier_ = nullptr;

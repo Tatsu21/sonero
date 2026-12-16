@@ -2,6 +2,7 @@
 
 #include "audio/win/WasapiManager.h"
 
+using sonar::audio::AudioDevice;
 using sonar::audio::BackendState;
 using sonar::audio::ChannelId;
 using sonar::audio::DeviceType;
@@ -23,6 +24,10 @@ private slots:
     void micFollowsTheDefaultWhenNothingIsChosen();
     void micPrefersTheChosenDeviceWhileConnected();
     void micLeavesABluetoothDefaultAlone();
+    void automaticProcessingPrefersASpareHdmi();
+    void automaticProcessingAvoidsWhatIsHeard();
+    void automaticProcessingKeepsItsPick();
+    void automaticProcessingCanFindNothing();
 };
 
 void WasapiManagerTest::initialStateIsUninitialized() {
@@ -106,6 +111,65 @@ void WasapiManagerTest::micLeavesABluetoothDefaultAlone() {
         {"bt", "Headset", DeviceType::Bluetooth}, {"builtin", "Built-in", DeviceType::Analog}};
     QCOMPARE(WasapiManager::resolveMicTarget("", "bt", connected), std::string());
     QCOMPARE(WasapiManager::resolveMicTarget("bt", "builtin", connected), std::string("bt"));
+}
+
+namespace {
+AudioDevice output(const char* name, DeviceType type) {
+    AudioDevice dev;
+    dev.name = name;
+    dev.description = name;
+    dev.type = type;
+    return dev;
+}
+}  // namespace
+
+// The machine this was written on: S/PDIF to the headset base station as the default,
+// a USB headset, a monitor over HDMI, onboard analog and a USB microphone's jack.
+void WasapiManagerTest::automaticProcessingPrefersASpareHdmi() {
+    const std::vector<AudioDevice> outputs = {
+        output("usb_headset", DeviceType::Usb), output("mic_jack", DeviceType::Usb),
+        output("monitor", DeviceType::Hdmi), output("spdif", DeviceType::Spdif),
+        output("speakers", DeviceType::Analog)};
+    QCOMPARE(WasapiManager::pickProcessingDevice(outputs, "spdif", {}, {}, ""),
+             std::string("monitor"));
+    // Never the default, whatever its type.
+    QCOMPARE(WasapiManager::pickProcessingDevice({output("spdif", DeviceType::Spdif)}, "spdif",
+                                                 {}, {}, ""),
+             std::string());
+}
+
+void WasapiManagerTest::automaticProcessingAvoidsWhatIsHeard() {
+    const std::vector<AudioDevice> outputs = {
+        output("bt", DeviceType::Bluetooth), output("monitor", DeviceType::Hdmi),
+        output("spdif", DeviceType::Spdif), output("speakers", DeviceType::Analog),
+        output("usb", DeviceType::Usb)};
+    // A channel plays on the monitor; a game chose S/PDIF itself: next in line.
+    QCOMPARE(WasapiManager::pickProcessingDevice(outputs, "usb", {"monitor"}, {"spdif"}, ""),
+             std::string("speakers"));
+    // Bluetooth never, even as the last one left.
+    QCOMPARE(WasapiManager::pickProcessingDevice(outputs, "usb", {"monitor", "speakers"},
+                                                 {"spdif"}, ""),
+             std::string());
+}
+
+// A better output appearing later (a monitor waking up) must not move every
+// application again.
+void WasapiManagerTest::automaticProcessingKeepsItsPick() {
+    const std::vector<AudioDevice> outputs = {output("monitor", DeviceType::Hdmi),
+                                              output("speakers", DeviceType::Analog),
+                                              output("usb", DeviceType::Usb)};
+    QCOMPARE(WasapiManager::pickProcessingDevice(outputs, "usb", {}, {}, "speakers"),
+             std::string("speakers"));
+    // Unless it no longer qualifies.
+    QCOMPARE(WasapiManager::pickProcessingDevice(outputs, "speakers", {}, {}, "speakers"),
+             std::string("monitor"));
+}
+
+void WasapiManagerTest::automaticProcessingCanFindNothing() {
+    QCOMPARE(WasapiManager::pickProcessingDevice({}, "", {}, {}, ""), std::string());
+    QCOMPARE(WasapiManager::pickProcessingDevice({output("only", DeviceType::Analog)}, "only", {},
+                                                 {}, "only"),
+             std::string());
 }
 
 QTEST_GUILESS_MAIN(WasapiManagerTest)
