@@ -11,12 +11,15 @@
 #include <windows.h>
 
 #include <audioclient.h>
+#include <audioclientactivationparams.h>
 #include <audiopolicy.h>
 #include <endpointvolume.h>
 #include <mmdeviceapi.h>
 #include <mmsystem.h>
 #include <ksmedia.h>
 #include <tlhelp32.h>
+#include <wrl/client.h>
+#include <wrl/implements.h>
 
 #include <algorithm>
 #include <chrono>
@@ -258,6 +261,101 @@ float heardOn(const std::string& endpointUtf8, std::chrono::milliseconds span) {
     return peak;
 }
 
+// The 1 kHz amplitude of what an application loopback client hears over `span`:
+// "every process but `pid`" (what a screen share does to leave the sharing app
+// out) or "only `pid`'s tree". -1 when Windows refuses the client.
+class LoopbackDone
+    : public Microsoft::WRL::RuntimeClass<
+          Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, Microsoft::WRL::FtmBase,
+          IActivateAudioInterfaceCompletionHandler> {
+public:
+    HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    HRESULT result = E_FAIL;
+    IAudioClient* client = nullptr;
+    ~LoopbackDone() override { CloseHandle(done); }
+    STDMETHOD(ActivateCompleted)(IActivateAudioInterfaceAsyncOperation* op) override {
+        HRESULT hr = E_FAIL;
+        IUnknown* unk = nullptr;
+        result = op->GetActivateResult(&hr, &unk);
+        if (SUCCEEDED(result)) result = hr;
+        if (SUCCEEDED(result)) result = unk->QueryInterface(IID_PPV_ARGS(&client));
+        if (unk) unk->Release();
+        SetEvent(done);
+        return S_OK;
+    }
+};
+
+float heardByProcessLoopback(DWORD pid, bool exclude, std::chrono::milliseconds span) {
+    AUDIOCLIENT_ACTIVATION_PARAMS params{};
+    params.ActivationType = AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK;
+    params.ProcessLoopbackParams.TargetProcessId = pid;
+    params.ProcessLoopbackParams.ProcessLoopbackMode =
+        exclude ? PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE
+                : PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE;
+    PROPVARIANT activation{};
+    activation.vt = VT_BLOB;
+    activation.blob.cbSize = sizeof(params);
+    activation.blob.pBlobData = reinterpret_cast<BYTE*>(&params);
+    auto handler = Microsoft::WRL::Make<LoopbackDone>();
+    IActivateAudioInterfaceAsyncOperation* op = nullptr;
+    if (FAILED(ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
+                                           __uuidof(IAudioClient), &activation, handler.Get(),
+                                           &op)) ||
+        WaitForSingleObject(handler->done, 5000) != WAIT_OBJECT_0 || FAILED(handler->result)) {
+        if (op) op->Release();
+        return -1.0f;
+    }
+    op->Release();
+    IAudioClient* client = handler->client;
+    WAVEFORMATEX wf{};
+    wf.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
+    wf.nChannels = 2;
+    wf.nSamplesPerSec = 48000;
+    wf.wBitsPerSample = 32;
+    wf.nBlockAlign = 8;
+    wf.nAvgBytesPerSec = 48000 * 8;
+    HANDLE ready = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    IAudioCaptureClient* cap = nullptr;
+    float amp = -1.0f;
+    if (SUCCEEDED(client->Initialize(AUDCLNT_SHAREMODE_SHARED,
+                                     AUDCLNT_STREAMFLAGS_LOOPBACK |
+                                         AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                                     1000000, 0, &wf, nullptr)) &&
+        SUCCEEDED(client->SetEventHandle(ready)) &&
+        SUCCEEDED(client->GetService(IID_PPV_ARGS(&cap))) && SUCCEEDED(client->Start())) {
+        const double coeff = 2.0 * std::cos(2.0 * 3.14159265358979 * 1000.0 / 48000.0);
+        double s1 = 0.0, s2 = 0.0;
+        std::size_t n = 0;
+        const auto end = std::chrono::steady_clock::now() + span;
+        while (std::chrono::steady_clock::now() < end) {
+            WaitForSingleObject(ready, 100);
+            UINT32 packet = 0;
+            while (SUCCEEDED(cap->GetNextPacketSize(&packet)) && packet > 0) {
+                BYTE* data = nullptr;
+                UINT32 frames = 0;
+                DWORD flags = 0;
+                if (FAILED(cap->GetBuffer(&data, &frames, &flags, nullptr, nullptr))) break;
+                const bool silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
+                const auto* f = reinterpret_cast<const float*>(data);
+                for (UINT32 i = 0; i < frames; ++i) {
+                    const double s0 = (silent ? 0.0 : f[i * 2]) + coeff * s1 - s2;
+                    s2 = s1;
+                    s1 = s0;
+                    ++n;
+                }
+                cap->ReleaseBuffer(frames);
+            }
+        }
+        client->Stop();
+        const double power = s1 * s1 + s2 * s2 - coeff * s1 * s2;
+        amp = n > 0 ? static_cast<float>(2.0 * std::sqrt(std::max(power, 0.0)) / n) : 0.0f;
+    }
+    if (cap) cap->Release();
+    CloseHandle(ready);
+    client->Release();
+    return amp;
+}
+
 float db(float v) { return 20.0f * std::log10(std::max(v, 1e-6f)); }
 
 dsp::EqSettings eqWith(float gainAt1k, float gainElsewhere) {
@@ -423,6 +521,23 @@ int main(int argc, char** argv) {
     std::printf("\n    this process (the channel engines):\n");
     printSessions(GetCurrentProcessId());
     std::printf("    loss through Sonero, EQ flat: %+.1f dB\n", db(flat) - db(direct));
+
+    // 5. What a screen share hears. Discord, Teams and OBS's "application audio"
+    // capture everything but their own process tree with application loopback. Here
+    // the tone stands in for the call app: excluding it should leave no 1 kHz at all.
+    m.applyEqualizer(audio::ChannelId::Media, eqWith(-12.0f, 0.0f));  // tells the copies apart
+    std::this_thread::sleep_for(400ms);
+    std::printf("\n[5] application loopback, 1 kHz dBFS (Media EQ: 1 kHz -12, so Sonero's copy "
+                "is 12 dB under the raw one)\n");
+    const float onlyTone = heardByProcessLoopback(pi.dwProcessId, false, 1000ms);
+    const float onlySonero = heardByProcessLoopback(GetCurrentProcessId(), false, 1000ms);
+    const float allButTone = heardByProcessLoopback(pi.dwProcessId, true, 1000ms);
+    const float allButSonero = heardByProcessLoopback(GetCurrentProcessId(), true, 1000ms);
+    std::printf("    only the tone app            %6.1f\n", db(onlyTone));
+    std::printf("    only Sonero's engines        %6.1f\n", db(onlySonero));
+    std::printf("    everything but the tone app  %6.1f   <- a share by the app itself\n",
+                db(allButTone));
+    std::printf("    everything but Sonero        %6.1f\n", db(allButSonero));
 
     // The backend first, so it puts the tone back while it still runs.
     m.shutdown();

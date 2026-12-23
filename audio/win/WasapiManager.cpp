@@ -330,6 +330,10 @@ struct WasapiManager::Impl {
     std::unordered_map<DWORD, std::wstring> movedProcesses;  // pid -> endpoint we set
     std::string automaticPick;  // last automatic processing device, kept while it qualifies
     std::set<std::wstring> ledger;  // image paths moved and not yet put back
+    // Image paths seen recording from an input this run: call applications. Never
+    // processed. A screen share leaves out the sharing app's own process, but not
+    // Sonero playing that app's audio, so a processed call was sent back to the call.
+    std::set<std::wstring> callApps;
     std::wstring ledgerPath;
     // Each application's volume and mute from before Sonero first touched it, by
     // image path. Kept on disk until put back, so a run that ended without restoring
@@ -690,6 +694,49 @@ void WasapiManager::Impl::refreshSessions() {
         it = it->second.seen ? std::next(it) : sessions.erase(it);
     }
 
+    // Who records from an input: a call. Kept for the rest of the run, so an app does
+    // not move back and forth as it opens and closes its microphone.
+    ComPtr<IMMDeviceCollection> inputs;
+    if (SUCCEEDED(enumerator->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, &inputs))) {
+        UINT count = 0;
+        inputs->GetCount(&count);
+        for (UINT i = 0; i < count; ++i) {
+            ComPtr<IMMDevice> device;
+            ComPtr<IAudioSessionManager2> manager;
+            ComPtr<IAudioSessionEnumerator> list;
+            if (FAILED(inputs->Item(i, &device)) ||
+                FAILED(device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr,
+                                        reinterpret_cast<void**>(manager.GetAddressOf()))) ||
+                FAILED(manager->GetSessionEnumerator(&list))) {
+                continue;
+            }
+            int sessionCount = 0;
+            list->GetCount(&sessionCount);
+            for (int j = 0; j < sessionCount; ++j) {
+                ComPtr<IAudioSessionControl> control;
+                ComPtr<IAudioSessionControl2> control2;
+                if (FAILED(list->GetSession(j, &control)) || FAILED(control.As(&control2))) continue;
+                AudioSessionState state = AudioSessionStateExpired;
+                control2->GetState(&state);
+                DWORD pid = 0;
+                if (state != AudioSessionStateActive || FAILED(control2->GetProcessId(&pid)) ||
+                    pid == 0 || pid == self) {
+                    continue;
+                }
+                auto image = imageCache.find(pid);
+                if (image == imageCache.end()) {
+                    image = imageCache.emplace(pid, processImagePath(pid)).first;
+                }
+                if (image->second.empty()) continue;
+                if (callApps.insert(lowered(image->second)).second) {
+                    log::info("Windows audio: {} records from an input — a call, so it plays "
+                              "directly, without processing",
+                              applicationName(image->second));
+                }
+            }
+        }
+    }
+
     bool changed = false;
     {
         const std::lock_guard<std::mutex> lock(mutex);
@@ -725,10 +772,19 @@ void WasapiManager::Impl::moveProcess(DWORD pid, const std::wstring& imagePath,
         if (FAILED(WindowsCreateString(id.c_str(), static_cast<UINT32>(id.size()), &target))) return;
     }
     // Console and multimedia: the two roles Settings sets, and the ones a default
-    // stream follows.
+    // stream follows. Communications too: voice apps (Discord, Teams) play the call on
+    // the default communications device, and application loopback takes every stream
+    // of a process, so a call left there was heard twice — once straight, once through
+    // the channel.
     const HRESULT a = policy->SetPersistedDefaultAudioEndpoint(pid, eRender, eConsole, target);
     const HRESULT b = policy->SetPersistedDefaultAudioEndpoint(pid, eRender, eMultimedia, target);
+    const HRESULT c =
+        policy->SetPersistedDefaultAudioEndpoint(pid, eRender, eCommunications, target);
     if (target != nullptr) WindowsDeleteString(target);
+    if (FAILED(c)) {
+        log::warn("Windows audio: could not move the calls of process {} ({})", pid,
+                  win::hresultText(c));
+    }
 
     if (FAILED(a) || FAILED(b)) {
         log::warn("Windows audio: could not move process {} ({})", pid,
@@ -861,7 +917,7 @@ void WasapiManager::Impl::applyRouting() {
     for (const auto& [key, s] : sessions) {
         const ChannelId ch = channelOf(s.appKey);
         std::wstring endpoint;
-        if (processingOn) {
+        if (processingOn && callApps.count(s.appKey) == 0) {
             endpoint = processingId;
         } else if (const std::string out = outputFor(ch); !out.empty()) {
             endpoint = toWide(out);
@@ -885,7 +941,9 @@ void WasapiManager::Impl::applyRouting() {
     if (processingOn) {
         std::unordered_set<DWORD> candidates;
         for (const auto& [key, s] : sessions) {
-            if (s.active && s.deviceId == processingId) candidates.insert(s.pid);
+            if (s.active && s.deviceId == processingId && callApps.count(s.appKey) == 0) {
+                candidates.insert(s.pid);
+            }
         }
         const auto parents = parentProcesses();
         const auto hasCapturedAncestor = [&](DWORD pid) {
@@ -898,7 +956,7 @@ void WasapiManager::Impl::applyRouting() {
             return false;
         };
         for (const auto& [key, s] : sessions) {
-            if (!s.active || s.deviceId != processingId) continue;
+            if (!s.active || s.deviceId != processingId || callApps.count(s.appKey) != 0) continue;
             processedPids.insert(s.pid);
             if (hasCapturedAncestor(s.pid)) continue;
             auto& list = captures[channelIndex(channelOf(s.appKey))];
@@ -917,7 +975,8 @@ void WasapiManager::Impl::applyRouting() {
     std::set<std::wstring> stranded;  // appKeys
     const ULONGLONG now = GetTickCount64();
     for (auto& [key, s] : sessions) {
-        const bool elsewhere = processingOn && s.active && s.deviceId != processingId;
+        const bool elsewhere = processingOn && s.active && s.deviceId != processingId &&
+                               callApps.count(s.appKey) == 0;
         if (!elsewhere) {
             s.strandedSince = 0;
             continue;
