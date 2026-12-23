@@ -23,6 +23,17 @@ struct AudioDevice {
     DeviceType type = DeviceType::Other;  // inferred from node.name
 };
 
+// An output the hardware has but the sound card's active profile leaves out, such as
+// S/PDIF while the same card plays analog. It has no node until it is activated.
+struct InactiveOutput {
+    std::uint32_t deviceId = 0;      // the card that owns it
+    std::uint32_t profileIndex = 0;  // card profile that turns it on
+    std::string name;                // node.name it will have once active
+    std::string description;
+    DeviceType type = DeviceType::Other;
+    std::string replaces;            // label of the output that turns off; may be empty
+};
+
 // One selectable A2DP codec, exposed by a Bluetooth device as a card profile.
 struct DeviceCodec {
     std::uint32_t profileIndex = 0;  // SPA profile index that activates it
@@ -59,6 +70,14 @@ public:
     // Switch a Bluetooth device to a codec by its profile index. Returns false if
     // the device could not be reached.
     virtual bool setDeviceProfile(std::uint32_t deviceId, std::uint32_t profileIndex) = 0;
+
+    // Outputs that need a card profile switch before they exist. None on a backend
+    // whose system lists every endpoint anyway.
+    [[nodiscard]] virtual std::vector<InactiveOutput> inactiveOutputs() { return {}; }
+
+    // Switch the card to that output, for good (it survives a reboot). Channels pinned to
+    // the output it replaces, and the system default if it was that one, move along.
+    virtual bool activateOutput(const InactiveOutput& /*output*/) { return false; }
 
     // A device sink's output volume (0..1), on the desktop slider's cubic scale and set
     // on the route, as the desktop does, so it survives a reboot. 1.0 when unreadable.

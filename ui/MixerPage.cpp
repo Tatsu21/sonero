@@ -341,20 +341,24 @@ void MixerPage::saveAppRouting(const QString& appName, audio::ChannelId channel)
 }
 
 void MixerPage::restoreAppRouting() {
-    if (router_ == nullptr || savedAppChannel_.empty()) return;
+    if (router_ == nullptr) return;
     for (const audio::AppStream& app : router_->applications()) {
         // Only place a stream once: after that the user is free to move it, and
         // re-asserting on every refresh would drag it back.
         if (routedAppIds_.count(app.id) != 0) continue;
         const auto it = savedAppChannel_.find(QString::fromStdString(app.name));
-        if (it == savedAppChannel_.end()) continue;
-        const auto channel = static_cast<ChannelId>(it->second);
-        routedAppIds_.insert(app.id);
+        const bool saved = it != savedAppChannel_.end();
+        // No saved choice: an application still outside every channel joins System, or its
+        // sound would go around the mixer.
+        if (!saved && (app.channel.has_value() || app.filter)) continue;
+        const auto channel = saved ? static_cast<ChannelId>(it->second) : ChannelId::System;
         if (app.channel != channel) {
-            router_->assign(app.id, channel);
-            log::debug("Mixer: restored '{}' to {}", app.name,
+            // The channel's sink may not be up yet; its arrival bumps the revision.
+            if (!router_->assign(app.id, channel)) continue;
+            log::debug("Mixer: placed '{}' on {}", app.name,
                        std::string(audio::channelName(channel)));
         }
+        routedAppIds_.insert(app.id);
     }
     // Forget ids that have gone away, so a restarted application is placed again.
     std::set<std::uint32_t> alive;

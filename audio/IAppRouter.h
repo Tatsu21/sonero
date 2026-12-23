@@ -14,6 +14,9 @@ struct AppStream {
     uint32_t id = 0;                    // PipeWire node id
     std::string name;                   // display name (application.name / media.name)
     std::optional<ChannelId> channel = ChannelId::System;   // channel it has been routed to, if any
+    // Another program's filter or loopback rather than an application: left where it is
+    // unless the user moves it, because pulling it in could close a loop.
+    bool filter = false;
 };
 
 // Routes application streams onto the virtual channel sinks.

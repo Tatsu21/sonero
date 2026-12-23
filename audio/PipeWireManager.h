@@ -127,6 +127,8 @@ public:
     [[nodiscard]] std::uint64_t devicesRevision() const override { return devicesRevision_.load(); }
     [[nodiscard]] DeviceCodecs deviceCodecs(std::uint32_t deviceId) override;
     bool setDeviceProfile(std::uint32_t deviceId, std::uint32_t profileIndex) override;
+    [[nodiscard]] std::vector<InactiveOutput> inactiveOutputs() override;
+    bool activateOutput(const InactiveOutput& output) override;
     [[nodiscard]] float deviceVolume(std::uint32_t nodeId) override;
     void setDeviceVolume(std::uint32_t nodeId, float volume) override;
 
@@ -180,6 +182,7 @@ private:
         std::int32_t routeDevice = 0;
         std::vector<float> volumes;
     };
+    bool setProfileLocked(std::uint32_t deviceId, std::uint32_t profileIndex, bool save);
     bool readRouteLocked(std::uint32_t nodeId, RouteState& out);
 
     // Read-modify-write of one output channel's chain settings.
@@ -259,10 +262,19 @@ private:
 
     // Shared graph state (guarded by stateMutex_).
     mutable std::mutex stateMutex_;
-    std::unordered_map<std::uint32_t, std::string> apps_;  // node id -> display name
+    struct App {
+        std::string name;     // display name
+        bool filter = false;  // no application behind it
+    };
+    std::unordered_map<std::uint32_t, App> apps_;  // node id -> app
     std::unordered_map<std::uint32_t, ChannelId> assignments_;
     std::unordered_map<std::string, std::uint64_t> sinkSerials_;  // node name -> serial
     std::unordered_map<std::uint32_t, AudioDevice> devices_;  // node id -> hw output device
+    struct Card {
+        std::string name;  // device.name, "alsa_card.…"
+        std::string description;
+    };
+    std::unordered_map<std::uint32_t, Card> cards_;  // device id -> ALSA sound card
     std::unordered_map<std::uint32_t, MicInputDevice> inputs_;  // node id -> hw input device
     std::string micChosen_;  // node.name the user picked ("" = follow the default)
     std::string micDevice_;  // the real input the chain is fed from, echo canceller or not

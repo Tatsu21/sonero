@@ -30,7 +30,7 @@ is never a routing target.
 
 | Channel | PipeWire node | Kind |
 |---|---|---|
-| System | `sonero_system` | output — where every unrouted application is shown |
+| System | `sonero_system` | output — where an application without a saved channel goes |
 | Game | `sonero_game` | output |
 | Chat | `sonero_chat` | output |
 | Media | `sonero_media` | output |
@@ -103,7 +103,7 @@ When an application opens a playback stream, PipeWire creates a node with
 - bumps `revision_`.
 
 `applications()` returns a snapshot of `apps_`, each entry with the channel it was
-assigned to, or `System` when it has not been assigned. When the stream goes away,
+assigned to, or none while it still plays straight to a device. When the stream goes away,
 `onGlobalRemove()` drops both the application and its assignment and bumps the
 revision again.
 
@@ -114,8 +114,8 @@ being dragged — deleting the chip inside `QDrag::exec()` would crash.
 
 ## Moving it to a channel
 
-Every application appears as a chip: in the pool when it is on System, or in its
-channel's column otherwise. Dropping a chip on a channel strip emits `appDropped`,
+Every application appears as a chip in its channel's column, or in the pool when it is
+on none. Dropping a chip on a channel strip emits `appDropped`,
 and `MixerPage` calls `IAppRouter::assign(appId, channel)` — deferred by one event-loop
 turn so the drag has finished first.
 
@@ -154,7 +154,10 @@ by **display name**: `saveAppRouting()` writes it to the `appRouting` section of
 On every revision change `restoreAppRouting()` walks the current applications and,
 for any it has not placed yet whose name has a saved channel, calls `assign()`. Each
 stream is placed **once**: after that you are free to move it, and re-asserting the
-saved route on every refresh would drag it back. Ids that have disappeared are
+saved route on every refresh would drag it back. An application with no saved channel is
+placed on System the same way, even if it asked for a device itself (Discord does):
+otherwise it would play around the mixer. A stream with no `application.name` is another
+program's filter or loopback, and stays in the pool until you move it. Ids that have disappeared are
 forgotten, so an application that restarts is placed again.
 
 ## Where a channel's output goes
@@ -168,6 +171,14 @@ All channels are re-resolved (`applyAllRoutesLocked()`) whenever a hardware sink
 appears or disappears: a channel pinned to a headset falls back to the default when
 the headset is unplugged and returns to it when it reconnects. That is also how two
 channels can play to two different devices at once.
+
+### Outputs behind another card profile
+
+A sound card exposes only the sinks of its active profile, so an onboard S/PDIF jack has
+no node while the card is on its analog profile. `inactiveOutputs()` reads the profiles
+of each ALSA card; the Devices page lists what they would add, with an **Activate**
+button, and the Channels page offers them as outputs marked "off". `activateOutput()` switches the profile (saved, so it survives a reboot) and moves
+along the channels pinned to the output that goes away, and the system default.
 
 ## Checking it by hand
 

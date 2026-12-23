@@ -93,6 +93,12 @@ QVBoxLayout* makeCard(QBoxLayout* root, const QString& title, const QString& sub
     return body;
 }
 
+QString outputLabel(const std::string& description, audio::DeviceType type) {
+    QString label = QString::fromStdString(description);
+    if (type == audio::DeviceType::Spdif) label += QStringLiteral(" — optical / S/PDIF");
+    return label;
+}
+
 void fillDeviceCombo(QComboBox* combo, const QString& defaultText,
                      const std::vector<std::pair<QString, QString>>& items,
                      const QString& selected, const QString& missingText) {

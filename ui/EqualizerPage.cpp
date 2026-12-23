@@ -165,7 +165,16 @@ EqualizerPage::EqualizerPage(audio::IEqualizerController* controller,
             selectedChannel(), on);
     });
     connect(output_, &QComboBox::activated, this, [this](int) {
-        currentOutput_ = output_->currentData().toString();
+        const QString chosen = output_->currentData().toString();
+        for (const audio::InactiveOutput& off : inactiveOutputs_) {
+            if (QString::fromStdString(off.name) != chosen) continue;
+            if (!devices_->activateOutput(off)) {
+                refreshOutputs();  // back to what the channel really plays to
+                return;
+            }
+            break;
+        }
+        currentOutput_ = chosen;
         emit channelOutputChanged(selectedChannel(),
                                   currentOutput_);
     });
@@ -560,8 +569,17 @@ void EqualizerPage::refreshOutputs() {
     if (devices_ == nullptr || output_ == nullptr) return;
     std::vector<std::pair<QString, QString>> items;
     for (const audio::AudioDevice& dev : devices_->outputDevices()) {
-        items.emplace_back(QString::fromStdString(dev.description),
+        items.emplace_back(outputLabel(dev.description, dev.type),
                            QString::fromStdString(dev.name));
+    }
+    inactiveOutputs_ = devices_->inactiveOutputs();
+    for (const audio::InactiveOutput& off : inactiveOutputs_) {
+        QString text = outputLabel(off.description, off.type);
+        text += off.replaces.empty()
+                    ? QStringLiteral(" (off)")
+                    : QStringLiteral(" (off — replaces %1)")
+                          .arg(QString::fromStdString(off.replaces));
+        items.emplace_back(text, QString::fromStdString(off.name));
     }
     // A device that has since disappeared falls back to the first entry, which is
     // what the channel is actually doing once its target is gone.

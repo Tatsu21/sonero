@@ -29,6 +29,7 @@ class IDeviceFormats;
 class IDirectRouting;
 class IAudioDevices;
 struct AudioDevice;
+struct InactiveOutput;
 }  // namespace sonar::audio
 
 namespace sonar::config {
@@ -68,6 +69,8 @@ signals:
     // Emitted only when a level actually changes, so a listener can rebuild a
     // menu without doing it every 1.5 s poll.
     void batteriesChanged(const QList<BatteryLevel>& levels);
+    // An output was switched on, and channels may have moved to it.
+    void outputActivated();
 
 private:
     // Rebuilds the connected-outputs list when the device set changes; keeps the
@@ -75,6 +78,7 @@ private:
     void syncDevices();
     void notifyDeviceChanges();  // diff the settled device list against knownDevices_
     void buildDeviceRow(QVBoxLayout* body, const audio::AudioDevice& dev);
+    void buildInactiveRow(QVBoxLayout* body, const audio::InactiveOutput& output);
     void buildSteelSeriesControls(QVBoxLayout* parent);
     // Refreshes the row's badge and hands back the level it found, if any.
     std::optional<int> updateBtBattery(QLabel* label, const std::string& nodeName);

@@ -272,6 +272,7 @@ if(WIN32)
 else()
     target_sources(sonero_core PRIVATE
         audio/PipeWireManager.h
+        audio/CardProfiles.cpp
         audio/PipeWireManager.cpp
         audio/MicProcessor.h
         audio/MicProcessor.cpp

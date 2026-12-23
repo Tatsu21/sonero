@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "audio/Channel.h"
+#include "audio/IAudioDevices.h"
 #include "dsp/BassStage.h"
 #include "dsp/Equalizer.h"
 
@@ -113,6 +114,8 @@ private:
     QComboBox* output_ = nullptr;
     // Last device-list revision drawn, so a device plugged in while the page is open shows up.
     std::uint64_t devicesRevision_ = ~0ULL;
+    // Outputs listed as off: choosing one switches its sound card over first.
+    std::vector<audio::InactiveOutput> inactiveOutputs_;
     QString currentOutput_;  // node.name, empty = follow the default
     config::SettingsStore* settings_ = nullptr;
 

@@ -206,6 +206,10 @@ void MainWindow::buildUi() {
     // The page already polls both battery sources (USB HID and BlueZ); the tray
     // reads its results rather than polling them a second time.
     connect(devicesPage_, &DevicesPage::batteriesChanged, this, &MainWindow::showBatteries);
+    connect(devicesPage_, &DevicesPage::outputActivated, this, [this, channels] {
+        mixerPage_->channelOutputsMoved();
+        channels->showChannelOutput(mixerPage_->channelOutput(channels->selectedChannel()));
+    });
     pages_->addWidget(devicesPage_);
 
     pages_->addWidget(new ProfilesPage(settings_));

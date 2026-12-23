@@ -19,6 +19,7 @@
 #include <spa/pod/iter.h>
 #include <spa/pod/parser.h>
 
+#include "audio/CardProfiles.h"
 #include "core/Format.h"
 #include "core/Log.h"
 #include "dsp/Equalizer.h"
@@ -399,6 +400,7 @@ void PipeWireManager::teardown() noexcept {
     assignments_.clear();
     sinkSerials_.clear();
     devices_.clear();
+    cards_.clear();
     inputs_.clear();
     micDevice_.clear();
     realDefaultSinkShared_.clear();
@@ -410,11 +412,12 @@ std::vector<AppStream> PipeWireManager::applications() const {
     std::lock_guard<std::mutex> lock(stateMutex_);
     std::vector<AppStream> out;
     out.reserve(apps_.size());
-    for (const auto& [id, name] : apps_) {
+    for (const auto& [id, known] : apps_) {
         AppStream app;
         app.id = id;
-        app.name = name;
-        app.channel = ChannelId::System;  // default if not routed
+        app.name = known.name;
+        app.filter = known.filter;
+        app.channel.reset();  // until assigned it plays straight to a device
         if (const auto it = assignments_.find(id); it != assignments_.end()) {
             app.channel = it->second;
         }
@@ -426,6 +429,11 @@ std::vector<AppStream> PipeWireManager::applications() const {
 }
 
 bool PipeWireManager::assign(std::uint32_t appId, ChannelId channel) {
+    if (metadata_ == nullptr) {
+        log::warn("Router: default metadata not available; cannot route");
+        return false;
+    }
+
     std::string serial;
     {
         std::lock_guard<std::mutex> lock(stateMutex_);
@@ -437,11 +445,6 @@ bool PipeWireManager::assign(std::uint32_t appId, ChannelId channel) {
         }
         serial = std::to_string(it->second);
         assignments_[appId] = channel;
-    }
-
-    if (metadata_ == nullptr) {
-        log::warn("Router: default metadata not available; cannot route");
-        return false;
     }
 
     {
@@ -472,6 +475,7 @@ void PipeWireManager::onGlobal(std::uint32_t id, const char* type, const spa_dic
                 std::lock_guard<std::mutex> lock(stateMutex_);
                 sinkSerials_[nodeName] = serialOf(props);
             }
+            bumpRevision();  // applications waiting for this channel can be placed now
             if (const auto channel = channelForNodeName(nodeName)) {
                 // Our channel nodes have no node params to bind: everything lives in their own
                 // chain. Binding them once spun the thread loop forever and hung every client.
@@ -542,10 +546,22 @@ void PipeWireManager::onGlobal(std::uint32_t id, const char* type, const spa_dic
             }
             {
                 std::lock_guard<std::mutex> lock(stateMutex_);
-                apps_[id] = displayNameOf(props, id);
+                // A stream without an application name is a filter's or loopback's output.
+                apps_[id] = {displayNameOf(props, id),
+                             spa_dict_lookup(props, PW_KEY_APP_NAME) == nullptr};
             }
             bumpRevision();
         }
+    } else if (std::strcmp(type, PW_TYPE_INTERFACE_Device) == 0) {
+        const char* api = spa_dict_lookup(props, PW_KEY_DEVICE_API);
+        const char* name = spa_dict_lookup(props, PW_KEY_DEVICE_NAME);
+        if (api == nullptr || name == nullptr || std::strcmp(api, "alsa") != 0) return;
+        const char* desc = spa_dict_lookup(props, PW_KEY_DEVICE_DESCRIPTION);
+        {
+            std::lock_guard<std::mutex> lock(stateMutex_);
+            cards_[id] = {name, desc != nullptr ? desc : name};
+        }
+        devicesRevision_.fetch_add(1, std::memory_order_relaxed);
     } else if (std::strcmp(type, PW_TYPE_INTERFACE_Link) == 0) {
         // A stream linked into one of our channel sinks wakes that channel.
         const char* input = spa_dict_lookup(props, PW_KEY_LINK_INPUT_NODE);
@@ -596,6 +612,7 @@ void PipeWireManager::onGlobalRemove(std::uint32_t id) {
             devicesRevision_.fetch_add(1, std::memory_order_relaxed);
             deviceRemoved = true;
         }
+        if (cards_.erase(id) > 0) devicesRevision_.fetch_add(1, std::memory_order_relaxed);
         inputRemoved = inputs_.erase(id) > 0;
         for (auto it = channelOut_.begin(); it != channelOut_.end();) {
             it = it->second.id == id ? channelOut_.erase(it) : std::next(it);
@@ -896,6 +913,46 @@ std::string codecLabel(const std::string& desc, const std::string& name) {
     return name;
 }
 
+// Availability is Id or Int depending on the version; read it tolerantly.
+bool profileAvailable(const spa_pod* param) {
+    const auto* obj = reinterpret_cast<const spa_pod_object*>(param);
+    const spa_pod_prop* prop = spa_pod_object_find_prop(obj, nullptr, SPA_PARAM_PROFILE_available);
+    if (prop == nullptr) return true;
+    std::uint32_t id = SPA_PARAM_AVAILABILITY_unknown;
+    std::int32_t value = 0;
+    if (spa_pod_get_id(&prop->value, &id) >= 0) return id != SPA_PARAM_AVAILABILITY_no;
+    if (spa_pod_get_int(&prop->value, &value) >= 0) return value != SPA_PARAM_AVAILABILITY_no;
+    return true;
+}
+
+struct CardProfileCollector {
+    std::vector<CardProfile> profiles;
+    std::optional<std::uint32_t> active;
+};
+
+void onCardProfileParam(void* data, int /*seq*/, std::uint32_t id, std::uint32_t /*index*/,
+                        std::uint32_t /*next*/, const spa_pod* param) {
+    if (param == nullptr) return;
+    auto* c = static_cast<CardProfileCollector*>(data);
+    std::int32_t index = -1;
+    std::int32_t priority = 0;
+    const char* name = nullptr;
+    const char* desc = nullptr;
+    if (spa_pod_parse_object(param, SPA_TYPE_OBJECT_ParamProfile, nullptr,
+                             SPA_PARAM_PROFILE_index, SPA_POD_Int(&index),
+                             SPA_PARAM_PROFILE_name, SPA_POD_OPT_String(&name),
+                             SPA_PARAM_PROFILE_description, SPA_POD_OPT_String(&desc),
+                             SPA_PARAM_PROFILE_priority, SPA_POD_OPT_Int(&priority)) < 0) {
+        return;
+    }
+    if (id == SPA_PARAM_Profile) {
+        c->active = static_cast<std::uint32_t>(index);
+    } else if (id == SPA_PARAM_EnumProfile) {
+        c->profiles.push_back({static_cast<std::uint32_t>(index), name != nullptr ? name : "",
+                               desc != nullptr ? desc : "", priority, profileAvailable(param)});
+    }
+}
+
 struct ProfileCollector {
     std::vector<DeviceCodec> codecs;
     std::uint32_t current = 0;
@@ -929,18 +986,7 @@ void onDeviceParam(void* data, int /*seq*/, std::uint32_t id, std::uint32_t /*in
     dc.profileIndex = static_cast<std::uint32_t>(idx);
     dc.name = n;
     dc.codec = codecLabel(d, n);
-    // Availability is Id or Int depending on the version; read it tolerantly.
-    const auto* obj = reinterpret_cast<const spa_pod_object*>(param);
-    if (const spa_pod_prop* ap =
-            spa_pod_object_find_prop(obj, nullptr, SPA_PARAM_PROFILE_available)) {
-        std::uint32_t a = SPA_PARAM_AVAILABILITY_unknown;
-        std::int32_t ai = 0;
-        if (spa_pod_get_id(&ap->value, &a) >= 0) {
-            dc.available = a != SPA_PARAM_AVAILABILITY_no;
-        } else if (spa_pod_get_int(&ap->value, &ai) >= 0) {
-            dc.available = ai != SPA_PARAM_AVAILABILITY_no;
-        }
-    }
+    dc.available = profileAvailable(param);
     c->codecs.push_back(std::move(dc));
 }
 }  // namespace
@@ -967,17 +1013,85 @@ DeviceCodecs PipeWireManager::deviceCodecs(std::uint32_t deviceId) {
 bool PipeWireManager::setDeviceProfile(std::uint32_t deviceId, std::uint32_t profileIndex) {
     if (loop_ == nullptr || registry_ == nullptr || deviceId == 0) return false;
     LoopLock loop(loop_);
+    if (!setProfileLocked(deviceId, profileIndex, false)) return false;
+    log::info("BT codec: device {} -> profile index {}", deviceId, profileIndex);
+    return true;
+}
+
+bool PipeWireManager::setProfileLocked(std::uint32_t deviceId, std::uint32_t profileIndex,
+                                       bool save) {
     pw_proxy* dev = bindLocked(deviceId, PW_TYPE_INTERFACE_Device, PW_VERSION_DEVICE);
     if (dev == nullptr) return false;
     std::uint8_t buffer[512];
     spa_pod_builder b = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
     auto* pod = static_cast<spa_pod*>(spa_pod_builder_add_object(
         &b, SPA_TYPE_OBJECT_ParamProfile, SPA_PARAM_Profile, SPA_PARAM_PROFILE_index,
-        SPA_POD_Int(static_cast<std::int32_t>(profileIndex))));
-    pw_device_set_param(reinterpret_cast<pw_device*>(dev), SPA_PARAM_Profile, 0, pod);
+        SPA_POD_Int(static_cast<std::int32_t>(profileIndex)), SPA_PARAM_PROFILE_save,
+        SPA_POD_Bool(save)));
+    const int res = pw_device_set_param(reinterpret_cast<pw_device*>(dev), SPA_PARAM_Profile, 0, pod);
     doRoundtrip();
     destroyProxy(dev);
-    log::info("BT codec: device {} -> profile index {}", deviceId, profileIndex);
+    return res >= 0;
+}
+
+// --- IAudioDevices: outputs behind another card profile -----------------------
+
+std::vector<InactiveOutput> PipeWireManager::inactiveOutputs() {
+    std::vector<InactiveOutput> out;
+    if (loop_ == nullptr || registry_ == nullptr) return out;
+    LoopLock loop(loop_);
+    for (const auto& [id, card] : readLocked(cards_)) {
+        pw_proxy* dev = bindLocked(id, PW_TYPE_INTERFACE_Device, PW_VERSION_DEVICE);
+        if (dev == nullptr) continue;
+        CardProfileCollector collector;
+        enumParamsLocked(dev, true, {SPA_PARAM_EnumProfile, SPA_PARAM_Profile},
+                         &onCardProfileParam, &collector);
+        destroyProxy(dev);
+        if (!collector.active.has_value()) continue;
+        std::string replaces;
+        for (const auto& [nodeId, active] : readLocked(devices_)) {
+            if (active.deviceId == id) replaces = active.description;
+        }
+        for (InactiveOutput& o : inactiveOutputsOf(card.name, card.description,
+                                                   collector.profiles, *collector.active)) {
+            o.deviceId = id;
+            o.replaces = replaces;
+            out.push_back(std::move(o));
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const InactiveOutput& a, const InactiveOutput& b) {
+        return a.type != b.type ? a.type < b.type : a.description < b.description;
+    });
+    return out;
+}
+
+bool PipeWireManager::activateOutput(const InactiveOutput& output) {
+    if (loop_ == nullptr || registry_ == nullptr || output.deviceId == 0) return false;
+    LoopLock loop(loop_);
+    // Read before the switch: these nodes are gone after it.
+    std::set<std::string> leaving;
+    for (const auto& [id, dev] : readLocked(devices_)) {
+        if (dev.deviceId == output.deviceId) leaving.insert(dev.name);
+    }
+    const bool wasDefault = leaving.count(realDefaultSink_) != 0;
+    if (!setProfileLocked(output.deviceId, output.profileIndex, true)) {
+        log::warn("Devices: could not activate '{}'", output.name);
+        return false;
+    }
+    {
+        std::lock_guard<std::mutex> lock(stateMutex_);
+        for (auto& [channel, name] : channelDeviceName_) {
+            if (leaving.count(name) != 0) name = output.name;
+        }
+    }
+    // Without this the session manager picks by priority, often another card entirely.
+    if (wasDefault && metadata_ != nullptr) {
+        const std::string json = "{ \"name\": \"" + output.name + "\" }";
+        pw_metadata_set_property(metadata_, 0, "default.configured.audio.sink",
+                                 "Spa:String:JSON", json.c_str());
+    }
+    applyAllRoutesLocked();  // and again when the node appears
+    log::info("Devices: activated '{}'", output.name);
     return true;
 }
 

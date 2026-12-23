@@ -54,6 +54,8 @@ public:
     void applyChannelGainDb(audio::ChannelId id, float gainDb);
     void applyChannelAutoGain(audio::ChannelId id, bool on);
     void applyChannelOutput(audio::ChannelId id, const QString& deviceNodeName);
+    // The backend moved channels to another output by itself; keep that choice.
+    void channelOutputsMoved() { saveMixerState(); }
     [[nodiscard]] float channelGainDb(audio::ChannelId id) const;
     // The device this channel plays to, so the Channels page can show it. The
     // backend is the authority — it is what the router actually applied.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -7,6 +8,7 @@
 #include <QString>
 
 #include "audio/Channel.h"
+#include "audio/IAudioDevices.h"  // DeviceType
 
 class QBoxLayout;
 class QComboBox;
@@ -53,6 +55,10 @@ void addPageHeader(QBoxLayout* root, const QString& title, const QString& subtit
 // given, is shown at the right of the title (the "PREPARED" tag).
 QVBoxLayout* makeCard(QBoxLayout* root, const QString& title, const QString& subtitle = {},
                       int spacing = 8, const QString& badge = {});
+
+// An output's name for the user. ALSA calls the optical / coaxial jack "IEC958", which
+// nobody looking for their optical speakers recognises.
+[[nodiscard]] QString outputLabel(const std::string& description, audio::DeviceType type);
 
 // Refill a device picker silently: `defaultText` (data ""), then (text, node name)
 // items. A missing `selected` is kept as `missingText` rather than replaced.

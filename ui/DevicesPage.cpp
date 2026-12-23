@@ -469,6 +469,9 @@ void DevicesPage::syncDevices() {
                     buildDeviceRow(deviceListBody_, dev);
                 }
             }
+            for (const audio::InactiveOutput& output : devices_->inactiveOutputs()) {
+                buildInactiveRow(deviceListBody_, output);
+            }
             syncFormatDevices();  // keep the format selector in step with the list
             syncProcessingDevices();
         }
@@ -513,7 +516,9 @@ void DevicesPage::publishBatteries(QList<BatteryLevel> levels) {
     emit batteriesChanged(levels);
 }
 
-void DevicesPage::buildDeviceRow(QVBoxLayout* body, const audio::AudioDevice& dev) {
+namespace {
+// The frame every output row shares, with its type badge already in place.
+QFrame* makeDeviceRow(audio::DeviceType type) {
     auto* row = new QFrame;
     row->setObjectName(QStringLiteral("DeviceRow"));
     row->setStyleSheet(QStringLiteral("#DeviceRow { background:%1; border-radius:10px; }")
@@ -522,7 +527,7 @@ void DevicesPage::buildDeviceRow(QVBoxLayout* body, const audio::AudioDevice& de
     h->setContentsMargins(14, 10, 14, 10);
     h->setSpacing(12);
 
-    const TypeStyle st = typeStyle(dev.type);
+    const TypeStyle st = typeStyle(type);
     auto* badge = new QLabel(QString::fromUtf8(st.label));
     badge->setAlignment(Qt::AlignCenter);
     badge->setFixedWidth(64);
@@ -535,8 +540,49 @@ void DevicesPage::buildDeviceRow(QVBoxLayout* body, const audio::AudioDevice& de
                                   (badgeTint.lightness() > 140 ? currentTheme().bg
                                                                : currentTheme().text)
                                       .name(QColor::HexRgb)));
+    h->addWidget(badge);
+    return row;
+}
+}  // namespace
 
-    auto* name = new QLabel(QString::fromStdString(dev.description));
+void DevicesPage::buildInactiveRow(QVBoxLayout* body, const audio::InactiveOutput& output) {
+    auto* row = makeDeviceRow(output.type);
+    auto* h = static_cast<QHBoxLayout*>(row->layout());
+
+    auto* name = new QLabel(outputLabel(output.description, output.type));
+    name->setStyleSheet(QStringLiteral("font-weight:700; font-size:13px;"));
+    QLabel* sub = makeLabel(
+        output.replaces.empty()
+            ? QStringLiteral("Off.")
+            : QStringLiteral("Off. The sound card runs one output at a time: activating this "
+                             "turns off %1, and its channels move here.")
+                  .arg(QString::fromStdString(output.replaces)),
+        "Hint", true);
+    auto* texts = new QVBoxLayout;
+    texts->setSpacing(1);
+    texts->addWidget(name);
+    texts->addWidget(sub);
+    h->addLayout(texts, 1);
+
+    auto* activate = makeButton(QStringLiteral("Activate"));
+    connect(activate, &QPushButton::clicked, this, [this, output, activate, sub] {
+        activate->setEnabled(false);  // the row is rebuilt when the output appears
+        if (devices_->activateOutput(output)) {
+            emit outputActivated();
+        } else {
+            activate->setEnabled(true);
+            sub->setText(QStringLiteral("The sound card refused the switch."));
+        }
+    });
+    h->addWidget(activate);
+    body->addWidget(row);
+}
+
+void DevicesPage::buildDeviceRow(QVBoxLayout* body, const audio::AudioDevice& dev) {
+    auto* row = makeDeviceRow(dev.type);
+    auto* h = static_cast<QHBoxLayout*>(row->layout());
+
+    auto* name = new QLabel(outputLabel(dev.description, dev.type));
     name->setStyleSheet(QStringLiteral("font-weight:700; font-size:13px;"));
     QLabel* sub = makeLabel(QString::fromStdString(dev.name), "Hint");
     sub->setStyleSheet(QStringLiteral("font-size:11px;"));
@@ -548,7 +594,6 @@ void DevicesPage::buildDeviceRow(QVBoxLayout* body, const audio::AudioDevice& de
     texts->addWidget(name);
     texts->addWidget(sub);
 
-    h->addWidget(badge);
     h->addLayout(texts, 1);
 
     // Output volume for this device (fixes "too quiet" without leaving the app).
