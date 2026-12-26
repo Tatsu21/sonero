@@ -277,6 +277,7 @@ void MicProcessor::stop() {
     closeStream(playback_, playbackListener_);
     core_ = nullptr;
     ring_.reset();
+    playout_.reset();
     sawAudio_.store(false, std::memory_order_relaxed);
 }
 
@@ -369,7 +370,7 @@ void MicProcessor::processPlayback() {
     if (out != nullptr && d.chunk != nullptr) {
         constexpr std::uint32_t kStride = sizeof(float) * 2;
         const std::uint32_t frames = framesToProduce(buffer, d.maxsize, kStride, kMaxBlock);
-        const std::uint32_t taken = std::min(frames, ring_.available());
+        const std::uint32_t taken = playout_.take(ring_, frames);
 
         // Silence on underrun, not the last sample held: a repeated sample is a tone.
         for (std::uint32_t i = 0; i < frames; ++i) {

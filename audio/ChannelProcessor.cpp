@@ -26,15 +26,6 @@ constexpr std::uint32_t kRingFrames = 16384;
 // Processing block, in frames.
 constexpr int kMaxFrames = 4096;
 
-// Held back on top of one cycle before playing, and again after an underrun:
-// nothing orders the two nodes within a cycle, and without this margin every flip
-// is a hole mid-buffer (the crackle on non-default outputs).
-constexpr std::uint32_t kPrefillFrames = 256;  // ~5 ms
-
-// Past this much queued on top of one cycle, skip ahead to the prefill level:
-// bounds the latency if the two sides ever end up on different clocks.
-constexpr std::uint32_t kMaxBacklogFrames = 2048;  // ~43 ms
-
 }  // namespace
 
 ChannelProcessor::ChannelProcessor()
@@ -169,7 +160,7 @@ void ChannelProcessor::stop() {
     core_ = nullptr;
     active_ = true;  // a new pair starts running
     ring_.reset();
-    primed_ = false;
+    playout_.reset();
     sawAudio_.store(false, std::memory_order_relaxed);
 }
 
@@ -251,21 +242,9 @@ void ChannelProcessor::processOut() {
         const std::uint32_t frames = framesToProduce(buffer, d.maxsize, kStride, kMaxFrames);
         if (flushOut_.exchange(false, std::memory_order_acq_rel)) {
             ring_.consume(ring_.available());
-            primed_ = false;
+            playout_.reset();
         }
-        const std::uint32_t available = ring_.available();
-
-        // Wait for a cycle plus the margin, and again after an underrun: one clean gap
-        // instead of a short read every cycle.
-        if (!primed_ && available >= frames + kPrefillFrames) {
-            primed_ = true;
-        } else if (primed_ && available < frames) {
-            primed_ = false;
-        }
-        if (primed_ && available > frames + kMaxBacklogFrames) {
-            ring_.consume(available - (frames + kPrefillFrames));
-        }
-        const std::uint32_t taken = primed_ ? frames : 0;
+        const std::uint32_t taken = playout_.take(ring_, frames);
 
         // Silence on underrun, not the last frame held: a repeated sample is a tone.
         for (std::uint32_t i = 0; i < frames; ++i) {

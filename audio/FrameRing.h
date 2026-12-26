@@ -73,6 +73,40 @@ private:
     std::atomic<std::uint32_t> read_{0};
 };
 
+// Decides how much of a ring to play each cycle. Reader side only.
+class Playout {
+public:
+    // Held back on top of one cycle before playing, and again after an underrun: nothing
+    // orders the two nodes within a cycle, and without this margin every flip is a hole
+    // mid-buffer (a crackle).
+    static constexpr std::uint32_t kPrefillFrames = 256;  // ~5 ms
+
+    // Past this much queued on top of one cycle, skip ahead to the prefill level:
+    // bounds the latency when the writer ran without a reader or on another clock.
+    static constexpr std::uint32_t kMaxBacklogFrames = 2048;  // ~43 ms
+
+    // How many of `frames` to take from the ring now: all of them, or none while filling.
+    template <std::size_t Channels>
+    [[nodiscard]] std::uint32_t take(FrameRing<Channels>& ring, std::uint32_t frames) {
+        const std::uint32_t available = ring.available();
+        // After an underrun wait again: one clean gap instead of a short read every cycle.
+        if (!primed_ && available >= frames + kPrefillFrames) {
+            primed_ = true;
+        } else if (primed_ && available < frames) {
+            primed_ = false;
+        }
+        if (primed_ && available > frames + kMaxBacklogFrames) {
+            ring.consume(available - (frames + kPrefillFrames));
+        }
+        return primed_ ? frames : 0;
+    }
+
+    void reset() { primed_ = false; }
+
+private:
+    bool primed_ = false;
+};
+
 // Frames to produce into a pw_buffer this cycle: maxsize bounded by `maxFrames`,
 // and by pw_buffer::requested where it exists (PipeWire >= 0.3.49; Ubuntu 22.04
 // ships 0.3.48, hence the `requires`).

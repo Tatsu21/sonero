@@ -18,6 +18,10 @@ else()
     set(SONERO_BACKEND_TEST PipeWireManagerTest)
 endif()
 
+add_executable(FrameRingTest FrameRingTest.cpp)
+target_link_libraries(FrameRingTest PRIVATE sonero_core Qt6::Test)
+add_test(NAME FrameRingTest COMMAND FrameRingTest)
+
 add_executable(MixerTest MixerTest.cpp)
 target_link_libraries(MixerTest PRIVATE sonero_core Qt6::Test)
 add_test(NAME MixerTest COMMAND MixerTest)

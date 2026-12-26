@@ -44,6 +44,31 @@ private:
     pw_thread_loop* loop_;
 };
 
+// The context, with its audio thread made realtime by rtkit directly. PipeWire asks the
+// desktop portal first, and a portal that refuses ("Could not get pidns for pid", seen on
+// Debian 13) is reported as success: the thread stays at normal priority, misses cycles
+// whenever a game keeps the CPU busy, and the microphone crackles in calls.
+pw_context* createContext(pw_loop* loop) {
+    // Inside a sandbox the portal is the only way through. The library learned to
+    // skip it in 0.3.6x; 1.0 is the first release where that is certain.
+    std::error_code ec;
+    const bool sandboxed =
+        std::getenv("SNAP") != nullptr || std::filesystem::exists("/.flatpak-info", ec);
+    if (!sandboxed && std::atoi(pw_get_library_version()) >= 1) {
+        pw_context* context =
+            pw_context_new(loop, pw_properties_new("module.rt", "false", nullptr), 0);
+        if (context != nullptr) {
+            if (pw_context_load_module(context, "libpipewire-module-rt",
+                                       "{ rtportal.enabled = false }", nullptr) != nullptr) {
+                return context;
+            }
+            log::warn("PipeWire: no realtime module; using the library's own setup");
+            pw_context_destroy(context);
+        }
+    }
+    return pw_context_new(loop, nullptr, 0);
+}
+
 void destroyProxy(void* proxy) { pw_proxy_destroy(static_cast<pw_proxy*>(proxy)); }
 
 std::uint64_t serialOf(const spa_dict* props) {
@@ -188,7 +213,7 @@ bool PipeWireManager::initialize() {
 
     pw_thread_loop_lock(loop_);
 
-    context_ = pw_context_new(pw_thread_loop_get_loop(loop_), nullptr, 0);
+    context_ = createContext(pw_thread_loop_get_loop(loop_));
     if (context_ == nullptr) {
         log::error("PipeWire: could not create the context");
         return fail(true);

@@ -101,6 +101,7 @@ private:
     // Between the two streams: the capture callback fills it, the source
     // callback drains it.
     FrameRing<1> ring_;
+    Playout playout_;  // source callback only
 
     // The same arrangement for the monitor, which is a separate ring because it
     // has a different reader: the output device's clock, not the source's.

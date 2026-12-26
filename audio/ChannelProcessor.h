@@ -94,7 +94,7 @@ private:
 
     // Between the two nodes: the sink side writes, the output side reads.
     FrameRing<2> ring_;
-    bool primed_ = false;  // output side only: playing, or still filling up
+    Playout playout_;  // output side only
     bool active_ = true;  // loop thread: last state given to setActive()
     // Set on resume: each side drops what was left in the ring before the pause.
     std::atomic<bool> flushSink_{false};
